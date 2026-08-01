@@ -1,0 +1,794 @@
+#!/usr/bin/env python3
+"""Local UESTC SRun auto-login client for Windows.
+
+No logout operation is implemented. The status and doctor commands never send
+credentials or login requests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+from ctypes import wintypes
+from dataclasses import dataclass
+import getpass
+import hashlib
+import hmac
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import platform
+import secrets
+import sys
+import time
+from typing import Any
+from urllib import error, parse, request
+
+
+APP_VERSION = "0.2.0"
+CUSTOM_BASE64_ALPHABET = (
+    "LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA"
+)
+DPAPI_ENTROPY = b"AutoLoginUESTC-local-v1"
+CREDENTIAL_MAGIC = b"UAL1"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+)
+
+
+class AppError(RuntimeError):
+    """Base error with text safe to show in logs."""
+
+
+class ConfigError(AppError):
+    pass
+
+
+class PortalError(AppError):
+    pass
+
+
+class CredentialError(AppError):
+    pass
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    gateway: str
+    ac_id: str
+    domain: str
+    request_timeout_seconds: float
+    check_interval_seconds: float
+    retry_initial_seconds: float
+    retry_max_seconds: float
+    credential_file: str
+
+    @classmethod
+    def load(cls, path: Path) -> "AppConfig":
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise ConfigError(f"Config file not found: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"Invalid JSON in config: {exc}") from exc
+
+        gateway = str(raw.get("gateway", "")).rstrip("/")
+        parsed = parse.urlparse(gateway)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ConfigError("gateway must be an absolute HTTP or HTTPS URL")
+
+        config = cls(
+            gateway=gateway,
+            ac_id=str(raw.get("ac_id", "3")),
+            domain=str(raw.get("domain", "@dx-uestc")),
+            request_timeout_seconds=float(raw.get("request_timeout_seconds", 6)),
+            check_interval_seconds=float(raw.get("check_interval_seconds", 30)),
+            retry_initial_seconds=float(raw.get("retry_initial_seconds", 15)),
+            retry_max_seconds=float(raw.get("retry_max_seconds", 300)),
+            credential_file=str(raw.get("credential_file", "credentials.dpapi")),
+        )
+        if not config.ac_id:
+            raise ConfigError("ac_id cannot be empty")
+        if config.domain and not config.domain.startswith("@"):
+            raise ConfigError("domain must be empty or start with @")
+        if not 1 <= config.request_timeout_seconds <= 30:
+            raise ConfigError("request_timeout_seconds must be between 1 and 30")
+        if config.check_interval_seconds < 10:
+            raise ConfigError("check_interval_seconds must be at least 10")
+        if not 1 <= config.retry_initial_seconds <= config.retry_max_seconds:
+            raise ConfigError("retry interval values are inconsistent")
+        if Path(config.credential_file).name != config.credential_file:
+            raise ConfigError("credential_file must be a filename, not a path")
+        return config
+
+
+def parse_jsonp(text: str) -> dict[str, Any]:
+    value = text.strip()
+    if not value:
+        raise PortalError("Portal returned an empty response")
+    if value.startswith("{"):
+        payload = value
+    else:
+        left = value.find("(")
+        right = value.rfind(")")
+        if left < 1 or right <= left:
+            raise PortalError("Portal returned malformed JSONP")
+        payload = value[left + 1 : right]
+    try:
+        decoded = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise PortalError("Portal returned invalid JSON") from exc
+    if not isinstance(decoded, dict):
+        raise PortalError("Portal response is not an object")
+    return decoded
+
+
+def custom_base64(value: str) -> str:
+    if not value:
+        return ""
+    output: list[str] = []
+    end = len(value) - len(value) % 3
+    for index in range(0, end, 3):
+        packed = (
+            (ord(value[index]) << 16)
+            | (ord(value[index + 1]) << 8)
+            | ord(value[index + 2])
+        )
+        output.extend(
+            (
+                CUSTOM_BASE64_ALPHABET[packed >> 18],
+                CUSTOM_BASE64_ALPHABET[(packed >> 12) & 63],
+                CUSTOM_BASE64_ALPHABET[(packed >> 6) & 63],
+                CUSTOM_BASE64_ALPHABET[packed & 63],
+            )
+        )
+    remaining = len(value) - end
+    if remaining == 1:
+        packed = ord(value[end]) << 16
+        output.append(CUSTOM_BASE64_ALPHABET[packed >> 18])
+        output.append(CUSTOM_BASE64_ALPHABET[(packed >> 12) & 63])
+        output.extend(("=", "="))
+    elif remaining == 2:
+        packed = (ord(value[end]) << 16) | (ord(value[end + 1]) << 8)
+        output.append(CUSTOM_BASE64_ALPHABET[packed >> 18])
+        output.append(CUSTOM_BASE64_ALPHABET[(packed >> 12) & 63])
+        output.append(CUSTOM_BASE64_ALPHABET[(packed >> 6) & 63])
+        output.append("=")
+    return "".join(output)
+
+
+def _sencode(message: str, include_length: bool) -> list[int]:
+    values: list[int] = []
+    for index in range(0, len(message), 4):
+        chunk = 0
+        for offset in range(4):
+            if index + offset < len(message):
+                chunk |= ord(message[index + offset]) << (offset * 8)
+        values.append(chunk)
+    if include_length:
+        values.append(len(message))
+    return values
+
+
+def _lencode(values: list[int]) -> str:
+    output: list[str] = []
+    for value in values:
+        output.extend(
+            (
+                chr(value & 0xFF),
+                chr((value >> 8) & 0xFF),
+                chr((value >> 16) & 0xFF),
+                chr((value >> 24) & 0xFF),
+            )
+        )
+    return "".join(output)
+
+
+def xencode(message: str, key: str) -> str:
+    if not message:
+        return ""
+    values = _sencode(message, True)
+    key_values = _sencode(key, False)
+    key_values.extend([0] * (4 - len(key_values)))
+    last_index = len(values) - 1
+    z_value = values[last_index]
+    rounds = 6 + 52 // (last_index + 1)
+    delta = 0x9E3779B9
+    total = 0
+    while rounds > 0:
+        total = (total + delta) & 0xFFFFFFFF
+        selector = (total >> 2) & 3
+        for index in range(last_index):
+            y_value = values[index + 1]
+            mixed = ((z_value >> 5) ^ (y_value << 2))
+            mixed += ((y_value >> 3) ^ (z_value << 4)) ^ (total ^ y_value)
+            mixed += key_values[(index & 3) ^ selector] ^ z_value
+            values[index] = (values[index] + mixed) & 0xFFFFFFFF
+            z_value = values[index]
+        y_value = values[0]
+        mixed = ((z_value >> 5) ^ (y_value << 2))
+        mixed += ((y_value >> 3) ^ (z_value << 4)) ^ (total ^ y_value)
+        mixed += key_values[(last_index & 3) ^ selector] ^ z_value
+        values[last_index] = (values[last_index] + mixed) & 0xFFFFFFFF
+        z_value = values[last_index]
+        rounds -= 1
+    return _lencode(values)
+
+
+def hmac_md5(password: str, token: str) -> str:
+    return hmac.new(token.encode(), password.encode(), hashlib.md5).hexdigest()
+
+
+def sha1_hex(value: str) -> str:
+    return hashlib.sha1(value.encode()).hexdigest()
+
+
+def build_login_parameters(
+    username: str,
+    password: str,
+    client_ip: str,
+    token: str,
+    ac_id: str,
+    callback: str,
+) -> dict[str, str]:
+    info = json.dumps(
+        {
+            "username": username,
+            "password": password,
+            "ip": client_ip,
+            "acid": ac_id,
+            "enc_ver": "srun_bx1",
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    encrypted_info = "{SRBX1}" + custom_base64(xencode(info, token))
+    digest = hmac_md5(password, token)
+    checksum_source = "".join(
+        (
+            token,
+            username,
+            token,
+            digest,
+            token,
+            ac_id,
+            token,
+            client_ip,
+            token,
+            "200",
+            token,
+            "1",
+            token,
+            encrypted_info,
+        )
+    )
+    return {
+        "callback": callback,
+        "action": "login",
+        "username": username,
+        "password": "{MD5}" + digest,
+        "ac_id": ac_id,
+        "ip": client_ip,
+        "chksum": sha1_hex(checksum_source),
+        "info": encrypted_info,
+        "n": "200",
+        "type": "1",
+        "os": "Windows 11",
+        "name": "Windows",
+        "double_stack": "0",
+    }
+
+
+class SrunClient:
+    def __init__(self, config: AppConfig, opener: Any | None = None):
+        self.config = config
+        self.opener = opener or request.build_opener(request.ProxyHandler({}))
+
+    @staticmethod
+    def _callback() -> str:
+        return f"local_{int(time.time() * 1000)}_{secrets.randbelow(1_000_000):06d}"
+
+    def _request_json(self, endpoint: str, params: dict[str, str]) -> dict[str, Any]:
+        url = f"{self.config.gateway}{endpoint}?{parse.urlencode(params)}"
+        req = request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with self.opener.open(req, timeout=self.config.request_timeout_seconds) as response:
+                raw = response.read(1_048_577)
+        except error.HTTPError as exc:
+            raise PortalError(f"Portal HTTP error: {exc.code}") from exc
+        except (error.URLError, TimeoutError, OSError) as exc:
+            raise PortalError(f"Portal request failed: {type(exc).__name__}") from exc
+        if len(raw) > 1_048_576:
+            raise PortalError("Portal response exceeded size limit")
+        return parse_jsonp(raw.decode("utf-8", errors="replace"))
+
+    def normalize_username(self, username: str) -> str:
+        value = username.strip()
+        if not value:
+            raise CredentialError("Username cannot be empty")
+        if self.config.domain and "@" not in value:
+            value += self.config.domain
+        return value
+
+    def status(self) -> dict[str, Any]:
+        return self._request_json(
+            "/cgi-bin/rad_user_info", {"callback": self._callback()}
+        )
+
+    def challenge(self, username: str, client_ip: str = "") -> dict[str, Any]:
+        payload = self._request_json(
+            "/cgi-bin/get_challenge",
+            {
+                "callback": self._callback(),
+                "username": self.normalize_username(username),
+                "ip": client_ip,
+            },
+        )
+        if payload.get("error") not in (None, "ok") or not payload.get("challenge"):
+            raise PortalError("Challenge endpoint rejected the request")
+        if not (payload.get("client_ip") or payload.get("online_ip")):
+            raise PortalError("Challenge response did not include client IP")
+        return payload
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        full_username = self.normalize_username(username)
+        challenge = self.challenge(full_username)
+        client_ip = str(challenge.get("client_ip") or challenge.get("online_ip"))
+        token = str(challenge["challenge"])
+        params = build_login_parameters(
+            full_username,
+            password,
+            client_ip,
+            token,
+            self.config.ac_id,
+            self._callback(),
+        )
+        response = self._request_json("/cgi-bin/srun_portal", params)
+        error_name = str(response.get("error", "unknown"))
+        result_name = str(response.get("res", ""))
+        message = str(response.get("error_msg") or response.get("suc_msg") or "")
+        for secret_value in (password, full_username, username):
+            if secret_value:
+                message = message.replace(secret_value, "<redacted>")
+        return {
+            "ok": error_name == "ok" or result_name == "ok",
+            "error": error_name,
+            "message": message[:240],
+            "client_ip": client_ip,
+        }
+
+
+def status_is_online(payload: dict[str, Any]) -> bool:
+    return payload.get("error") == "ok"
+
+
+def derive_username_from_status(
+    payload: dict[str, Any], fallback_domain: str = ""
+) -> str:
+    """Return the current online username without exposing the full status."""
+    if not status_is_online(payload):
+        return ""
+    username = str(payload.get("user_name") or "").strip()
+    if not username:
+        return ""
+    if "@" in username:
+        return username
+    domain = str(payload.get("domain") or fallback_domain or "").strip()
+    if domain and not domain.startswith("@"):
+        domain = "@" + domain
+    return username + domain
+
+
+def mask_username(username: str) -> str:
+    """Mask the account name while retaining enough detail for confirmation."""
+    local_part, separator, domain = username.strip().partition("@")
+    if len(local_part) <= 2:
+        masked = "*" * max(1, len(local_part))
+    elif len(local_part) <= 4:
+        masked = local_part[0] + "*" * (len(local_part) - 2) + local_part[-1]
+    else:
+        masked = local_part[:2] + "*" * (len(local_part) - 4) + local_part[-2:]
+    return masked + (separator + domain if separator else "")
+
+
+def sanitize_status(payload: dict[str, Any], gateway: str) -> dict[str, Any]:
+    online = status_is_online(payload)
+    return {
+        "online": online,
+        "gateway": gateway,
+        "portal_error": str(payload.get("error", "unknown")),
+        "client_ip": str(payload.get("online_ip") or payload.get("client_ip") or ""),
+        "product": str(payload.get("products_name") or ""),
+        "billing": str(payload.get("billing_name") or ""),
+        "online_devices": str(payload.get("online_device_total") or ""),
+    }
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = (("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte)))
+
+
+def _make_blob(data: bytes) -> tuple[_DataBlob, Any]:
+    buffer = ctypes.create_string_buffer(data, len(data))
+    blob = _DataBlob(
+        len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_byte))
+    )
+    return blob, buffer
+
+
+def _dpapi(data: bytes, protect: bool, local_machine: bool = False) -> bytes:
+    if os.name != "nt":
+        raise CredentialError("DPAPI is available only on Windows")
+    crypt32 = ctypes.WinDLL("Crypt32.dll", use_last_error=True)
+    kernel32 = ctypes.WinDLL("Kernel32.dll", use_last_error=True)
+    crypt32.CryptProtectData.argtypes = (
+        ctypes.POINTER(_DataBlob),
+        wintypes.LPCWSTR,
+        ctypes.POINTER(_DataBlob),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(_DataBlob),
+    )
+    crypt32.CryptProtectData.restype = wintypes.BOOL
+    crypt32.CryptUnprotectData.argtypes = (
+        ctypes.POINTER(_DataBlob),
+        ctypes.c_void_p,
+        ctypes.POINTER(_DataBlob),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(_DataBlob),
+    )
+    crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    input_blob, input_buffer = _make_blob(data)
+    entropy_blob, entropy_buffer = _make_blob(DPAPI_ENTROPY)
+    output_blob = _DataBlob()
+    flags = 0x1 | (0x4 if protect and local_machine else 0)
+    if protect:
+        success = crypt32.CryptProtectData(
+            ctypes.byref(input_blob),
+            "AutoLoginUESTC-local",
+            ctypes.byref(entropy_blob),
+            None,
+            None,
+            flags,
+            ctypes.byref(output_blob),
+        )
+    else:
+        success = crypt32.CryptUnprotectData(
+            ctypes.byref(input_blob),
+            None,
+            ctypes.byref(entropy_blob),
+            None,
+            None,
+            flags,
+            ctypes.byref(output_blob),
+        )
+    if not success:
+        code = ctypes.get_last_error()
+        raise CredentialError(f"Windows DPAPI operation failed: {code}")
+    try:
+        # Keep ctypes buffers referenced until the native call has completed.
+        _ = input_buffer, entropy_buffer
+        return ctypes.string_at(output_blob.pbData, output_blob.cbData)
+    finally:
+        kernel32.LocalFree(ctypes.cast(output_blob.pbData, ctypes.c_void_p))
+
+
+class CredentialStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def save(self, username: str, password: str, scope: str) -> None:
+        if scope not in {"user", "machine"}:
+            raise CredentialError("Credential scope must be user or machine")
+        if not username.strip() or not password:
+            raise CredentialError("Username and password cannot be empty")
+        plaintext = json.dumps(
+            {"version": 1, "username": username.strip(), "password": password},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        protected = _dpapi(plaintext, protect=True, local_machine=scope == "machine")
+        content = CREDENTIAL_MAGIC + (b"M" if scope == "machine" else b"U") + protected
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = self.path.with_suffix(self.path.suffix + ".tmp")
+        temp_path.write_bytes(content)
+        os.replace(temp_path, self.path)
+
+    def inspect(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return {"configured": False, "scope": ""}
+        content = self.path.read_bytes()
+        if len(content) < 6 or not content.startswith(CREDENTIAL_MAGIC):
+            raise CredentialError("Credential file format is invalid")
+        scope = {b"U": "user", b"M": "machine"}.get(content[4:5])
+        if not scope:
+            raise CredentialError("Credential scope marker is invalid")
+        return {"configured": True, "scope": scope}
+
+    def load(self) -> tuple[str, str]:
+        metadata = self.inspect()
+        if not metadata["configured"]:
+            raise CredentialError("Credentials are not configured")
+        content = self.path.read_bytes()
+        plaintext = _dpapi(content[5:], protect=False)
+        try:
+            payload = json.loads(plaintext.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CredentialError("Decrypted credential data is invalid") from exc
+        username = payload.get("username")
+        password = payload.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            raise CredentialError("Credential fields are invalid")
+        return username, password
+
+    def delete(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+
+def configure_logging(root: Path, verbose: bool) -> logging.Logger:
+    log_dir = root / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger("uestc_autologin")
+    logger.handlers.clear()
+    logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    file_handler = RotatingFileHandler(
+        log_dir / "autologin.log",
+        maxBytes=1_000_000,
+        backupCount=3,
+        encoding="utf-8",
+    )
+    file_handler.setFormatter(formatter)
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+    logger.addHandler(console_handler)
+    return logger
+
+
+def print_json(value: dict[str, Any]) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def _confirm_detected_username(prompt: str, input_fn: Any) -> bool:
+    while True:
+        answer = input_fn(prompt).strip().lower()
+        if answer in {"", "y", "yes"}:
+            return True
+        if answer in {"n", "no"}:
+            return False
+        print("Please enter y or n.")
+
+
+def run_setup(
+    client: SrunClient,
+    store: CredentialStore,
+    scope: str,
+    input_fn: Any = input,
+    password_fn: Any = getpass.getpass,
+) -> int:
+    """Configure DPAPI credentials without sending login or logout requests."""
+    detected_username = ""
+    try:
+        detected_username = derive_username_from_status(
+            client.status(), client.config.domain
+        )
+    except PortalError as exc:
+        print(f"Account detection unavailable: {exc}", file=sys.stderr)
+
+    if detected_username:
+        print(f"Detected current online account: {mask_username(detected_username)}")
+        use_detected = _confirm_detected_username(
+            "Use this account? [Y/n]: ", input_fn
+        )
+    else:
+        print("No current online account was detected.")
+        use_detected = False
+
+    if use_detected:
+        username = detected_username
+    else:
+        username = client.normalize_username(
+            input_fn("UESTC username (operator suffix optional): ")
+        )
+
+    password = password_fn("UESTC password: ")
+    confirmation = password_fn("Confirm password: ")
+    if password != confirmation:
+        raise CredentialError("Password confirmation does not match")
+
+    store.save(username, password, scope)
+    print_json(
+        {
+            "configured": True,
+            "scope": scope,
+            "account": mask_username(username),
+            "action": "credentials stored; no login or logout request sent",
+        }
+    )
+    return 0
+
+
+def run_doctor(client: SrunClient, store: CredentialStore) -> int:
+    checks: dict[str, Any] = {
+        "platform": {
+            "ok": os.name == "nt",
+            "system": platform.system(),
+            "python": platform.python_version(),
+        },
+        "credentials": store.inspect(),
+    }
+    try:
+        status = client.status()
+        checks["status_api"] = {
+            "ok": True,
+            "online": status_is_online(status),
+            "portal_error": str(status.get("error", "unknown")),
+        }
+    except PortalError as exc:
+        checks["status_api"] = {"ok": False, "error": str(exc)}
+    try:
+        challenge = client.challenge("probe")
+        checks["challenge_api"] = {
+            "ok": True,
+            "client_ip_present": bool(
+                challenge.get("client_ip") or challenge.get("online_ip")
+            ),
+            "server_version": str(challenge.get("srun_ver") or ""),
+        }
+    except PortalError as exc:
+        checks["challenge_api"] = {"ok": False, "error": str(exc)}
+    core_ok = all(
+        bool(checks[name].get("ok"))
+        for name in ("platform", "status_api", "challenge_api")
+    )
+    print_json(
+        {
+            "ok": core_ok,
+            "version": APP_VERSION,
+            "side_effects": "none; no login or logout request sent",
+            "checks": checks,
+        }
+    )
+    return 0 if core_ok else 2
+
+
+def run_once(client: SrunClient, store: CredentialStore) -> int:
+    status = client.status()
+    if status_is_online(status):
+        result = sanitize_status(status, client.config.gateway)
+        result["action"] = "none; already online"
+        print_json(result)
+        return 0
+    username, password = store.load()
+    result = client.login(username, password)
+    print_json(result)
+    return 0 if result["ok"] else 3
+
+
+def run_monitor(
+    client: SrunClient,
+    store: CredentialStore,
+    logger: logging.Logger,
+) -> int:
+    retry = client.config.retry_initial_seconds
+    logger.info("Monitor started; gateway=%s", client.config.gateway)
+    while True:
+        try:
+            status = client.status()
+            if status_is_online(status):
+                retry = client.config.retry_initial_seconds
+                time.sleep(client.config.check_interval_seconds)
+                continue
+            username, password = store.load()
+            logger.warning("Portal reports offline; attempting login")
+            result = client.login(username, password)
+            if result["ok"]:
+                logger.info("Login accepted; client_ip=%s", result["client_ip"])
+                retry = client.config.retry_initial_seconds
+                time.sleep(5)
+                continue
+            logger.error("Login rejected; error=%s", result["error"])
+        except (PortalError, CredentialError) as exc:
+            logger.error("Monitor cycle failed: %s", exc)
+        logger.info("Retrying in %.0f seconds", retry)
+        time.sleep(retry)
+        retry = min(retry * 2, client.config.retry_max_seconds)
+
+
+def build_parser(default_config: Path) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=str(default_config), help="Config JSON path")
+    parser.add_argument("--version", action="version", version=APP_VERSION)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("status", help="Read sanitized portal status; no login")
+    subparsers.add_parser("doctor", help="Read-only compatibility checks")
+    setup = subparsers.add_parser(
+        "setup", help="Detect account and store DPAPI credentials; no login"
+    )
+    setup.add_argument("--scope", choices=("user", "machine"), default="user")
+    subparsers.add_parser("once", help="Login only when portal reports offline")
+    monitor = subparsers.add_parser("monitor", help="Run continuous online monitor")
+    monitor.add_argument("--verbose", action="store_true")
+
+    credentials = subparsers.add_parser("credentials", help="Manage DPAPI credential file")
+    credential_commands = credentials.add_subparsers(dest="credential_command", required=True)
+    set_credentials = credential_commands.add_parser("set", help="Prompt and encrypt credentials")
+    set_credentials.add_argument("--scope", choices=("user", "machine"), default="user")
+    credential_commands.add_parser("check", help="Show presence and DPAPI scope")
+    delete_credentials = credential_commands.add_parser("delete", help="Delete encrypted credentials")
+    delete_credentials.add_argument("--yes", action="store_true")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    app_root = Path(__file__).resolve().parent
+    parser = build_parser(app_root / "config.json")
+    args = parser.parse_args(argv)
+    try:
+        config_path = Path(args.config).expanduser().resolve()
+        config = AppConfig.load(config_path)
+        store = CredentialStore(config_path.parent / config.credential_file)
+        client = SrunClient(config)
+
+        if args.command == "status":
+            result = sanitize_status(client.status(), config.gateway)
+            result["action"] = "none; read-only"
+            print_json(result)
+            return 0
+        if args.command == "doctor":
+            return run_doctor(client, store)
+        if args.command == "setup":
+            return run_setup(client, store, args.scope)
+        if args.command == "once":
+            return run_once(client, store)
+        if args.command == "monitor":
+            logger = configure_logging(config_path.parent, args.verbose)
+            return run_monitor(client, store, logger)
+        if args.command == "credentials":
+            if args.credential_command == "check":
+                print_json(store.inspect())
+                return 0
+            if args.credential_command == "set":
+                username = input("UESTC username: ").strip()
+                password = getpass.getpass("UESTC password: ")
+                confirmation = getpass.getpass("Confirm password: ")
+                if password != confirmation:
+                    raise CredentialError("Password confirmation does not match")
+                full_username = client.normalize_username(username)
+                store.save(full_username, password, args.scope)
+                print_json(
+                    {
+                        "configured": True,
+                        "scope": args.scope,
+                        "account": mask_username(full_username),
+                    }
+                )
+                return 0
+            if args.credential_command == "delete":
+                if not args.yes:
+                    raise CredentialError("Use --yes to delete the encrypted credential file")
+                store.delete()
+                print_json({"configured": False})
+                return 0
+    except KeyboardInterrupt:
+        print("Stopped.", file=sys.stderr)
+        return 130
+    except AppError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

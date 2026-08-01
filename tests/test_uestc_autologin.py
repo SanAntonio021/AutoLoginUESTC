@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import json
+from contextlib import redirect_stdout
+from io import StringIO
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from urllib import parse
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import uestc_autologin as app  # noqa: E402
+
+
+class FakeResponse:
+    def __init__(self, payload: bytes):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def read(self, limit: int) -> bytes:
+        return self.payload[:limit]
+
+
+class FakeOpener:
+    def __init__(self):
+        self.requests: list[str] = []
+
+    def open(self, req, timeout: float):
+        self.requests.append(req.full_url)
+        parsed = parse.urlparse(req.full_url)
+        query = parse.parse_qs(parsed.query)
+        callback = query["callback"][0]
+        if parsed.path.endswith("/rad_user_info"):
+            payload = {
+                "error": "ok",
+                "online_ip": "218.194.1.2",
+                "user_name": "must-not-be-printed",
+                "user_mac": "00:00:00:00:00:00",
+            }
+        elif parsed.path.endswith("/get_challenge"):
+            payload = {
+                "error": "ok",
+                "challenge": "0123456789abcdef" * 4,
+                "client_ip": "218.194.1.2",
+            }
+        elif parsed.path.endswith("/srun_portal"):
+            payload = {
+                "error": "ok",
+                "res": "ok",
+                "suc_msg": "login_ok 202300000000@dx-uestc Dummy#123",
+            }
+        else:
+            raise AssertionError(f"Unexpected endpoint: {parsed.path}")
+        return FakeResponse(f"{callback}({json.dumps(payload)})".encode())
+
+
+class FakeCredentialStore:
+    def __init__(self):
+        self.saved: tuple[str, str, str] | None = None
+
+    def save(self, username: str, password: str, scope: str) -> None:
+        self.saved = (username, password, scope)
+
+
+def test_config() -> app.AppConfig:
+    return app.AppConfig(
+        gateway="http://10.253.0.235",
+        ac_id="3",
+        domain="@dx-uestc",
+        request_timeout_seconds=6,
+        check_interval_seconds=30,
+        retry_initial_seconds=15,
+        retry_max_seconds=300,
+        credential_file="credentials.dpapi",
+    )
+
+
+class AlgorithmTests(unittest.TestCase):
+    def test_custom_base64_known_value(self):
+        self.assertEqual(app.custom_base64("abc"), "ZaRk")
+        self.assertEqual(app.custom_base64(""), "")
+
+    def test_xencode_matches_upstream_reference_vector(self):
+        message = (
+            '{"username":"202300000000@dx-uestc","password":"Dummy#123",'
+            '"ip":"218.194.1.2","acid":"3","enc_ver":"srun_bx1"}'
+        )
+        token = "0123456789abcdef" * 4
+        expected = (
+            "t8ABZaEtUmAhX5I6p7X/GwKHXaDc6qJMhBXhheT9OzuyZctxw3MfZpVWbKW3"
+            "OoAJlC4cE2DiDsM71auNoZcibUXVUnzm0cwCwH3eEz37In8y7gN7TlIBZ79Q"
+            "GEjgu4BiLoIsJFljMm+iOWnk+28V8wfBEUM="
+        )
+        self.assertEqual(app.custom_base64(app.xencode(message, token)), expected)
+
+    def test_jsonp_parser(self):
+        self.assertEqual(app.parse_jsonp('cb({"error":"ok"});')["error"], "ok")
+        self.assertEqual(app.parse_jsonp('{"error":"ok"}')["error"], "ok")
+        with self.assertRaises(app.PortalError):
+            app.parse_jsonp("not-jsonp")
+
+
+class ClientTests(unittest.TestCase):
+    def setUp(self):
+        self.opener = FakeOpener()
+        self.client = app.SrunClient(test_config(), opener=self.opener)
+
+    def test_status_can_be_sanitized(self):
+        raw = self.client.status()
+        sanitized = app.sanitize_status(raw, self.client.config.gateway)
+        self.assertTrue(sanitized["online"])
+        self.assertNotIn("user_name", sanitized)
+        self.assertNotIn("user_mac", sanitized)
+
+    def test_login_uses_challenge_ip_and_hides_plain_password(self):
+        result = self.client.login("202300000000", "Dummy#123")
+        self.assertTrue(result["ok"])
+        self.assertNotIn("202300000000", result["message"])
+        self.assertNotIn("Dummy#123", result["message"])
+        login_url = self.opener.requests[-1]
+        query = parse.parse_qs(parse.urlparse(login_url).query)
+        self.assertEqual(query["username"], ["202300000000@dx-uestc"])
+        self.assertEqual(query["ip"], ["218.194.1.2"])
+        self.assertTrue(query["password"][0].startswith("{MD5}"))
+        self.assertTrue(query["info"][0].startswith("{SRBX1}"))
+        self.assertNotIn("Dummy#123", login_url)
+
+    def test_fully_qualified_username_is_not_rewritten(self):
+        self.assertEqual(self.client.normalize_username("student@cmcc"), "student@cmcc")
+
+    def test_status_username_uses_reported_or_fallback_domain(self):
+        self.assertEqual(
+            app.derive_username_from_status(
+                {"error": "ok", "user_name": "student", "domain": "cmcc"},
+                "@dx-uestc",
+            ),
+            "student@cmcc",
+        )
+        self.assertEqual(
+            app.derive_username_from_status(
+                {"error": "ok", "user_name": "student"}, "@dx-uestc"
+            ),
+            "student@dx-uestc",
+        )
+        self.assertEqual(
+            app.derive_username_from_status(
+                {"error": "not_online_error", "user_name": "student"},
+                "@dx-uestc",
+            ),
+            "",
+        )
+
+    def test_mask_username_never_returns_full_account(self):
+        account = "202300000000@dx-uestc"
+        masked = app.mask_username(account)
+        self.assertEqual(masked, "20********00@dx-uestc")
+        self.assertNotEqual(masked, account)
+
+    def test_setup_detects_account_and_never_calls_login(self):
+        store = FakeCredentialStore()
+        answers = iter([""])
+        passwords = iter(["Dummy#123", "Dummy#123"])
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            result = app.run_setup(
+                self.client,
+                store,
+                "user",
+                input_fn=lambda prompt: next(answers),
+                password_fn=lambda prompt: next(passwords),
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            store.saved, ("must-not-be-printed@dx-uestc", "Dummy#123", "user")
+        )
+        self.assertEqual(len(self.opener.requests), 1)
+        self.assertTrue(self.opener.requests[0].split("?", 1)[0].endswith("/rad_user_info"))
+        self.assertNotIn("must-not-be-printed@dx-uestc", stdout.getvalue())
+        self.assertNotIn("Dummy#123", stdout.getvalue())
+
+
+@unittest.skipUnless(os.name == "nt", "Windows DPAPI test")
+class CredentialTests(unittest.TestCase):
+    def test_user_scope_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = app.CredentialStore(Path(directory) / "credentials.dpapi")
+            store.save("student", "Dummy#123", "user")
+            self.assertEqual(store.inspect(), {"configured": True, "scope": "user"})
+            self.assertEqual(store.load(), ("student", "Dummy#123"))
+            store.delete()
+            self.assertFalse(store.path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
