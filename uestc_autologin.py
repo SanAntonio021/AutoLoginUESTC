@@ -736,8 +736,9 @@ def run_recovery_test(
     # file is caught while manual browser recovery is still available.
     username, password = store.load()
     print(
-        "Recovery test ready. Keep the Wi-Fi/Ethernet adapter connected; "
-        "disconnect only the UESTC authentication session."
+        "Recovery test ready. Do not unplug the cable. The Windows network "
+        "connection may be temporarily disconnected, but it must recover "
+        "before the timeout."
     )
     print(
         "Use another window to disconnect the UESTC authentication session "

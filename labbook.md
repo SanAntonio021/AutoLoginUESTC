@@ -83,7 +83,7 @@
 - Files: `uestc_autologin.py`、`tests/test_uestc_autologin.py`、`test-recovery.cmd`、`TEST_RECOVERY.md`、`README.md`、`SECURITY.md`、`.gitignore`。
 - Command: `py -3 -m py_compile uestc_autologin.py`；`py -3 -m unittest discover -s tests -v`；`py -3 uestc_autologin.py test-recovery --help`。
 - Result: 语法检查通过；13/13 单元测试通过；成功、取消和超时路径均未产生多余登录调用；未执行真实注销或真实重登录。
-- Interpretation: 测试流程已具备本地离线记录和人工确认边界，下一步可由用户在电脑前执行真实受控测试。
+- Interpretation: 测试流程已具备本地离线记录和人工确认边界；逻辑网络暂时断开时会等待网关恢复，底层网络恢复仍由 Windows 或用户负责，下一步可由用户在电脑前执行真实受控测试。
 - Next: 用户先运行 `setup.cmd` 配置凭据，再按 `TEST_RECOVERY.md` 执行受控测试。
 
 ## Key Figures
