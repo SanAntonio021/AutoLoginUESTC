@@ -149,6 +149,11 @@ begin
     if KeepCredentialsOnUninstall then
       Arguments := Arguments + ' --keep-credentials';
     if not RunCli(Arguments, ResultCode) or (ResultCode <> 0) then
-      MsgBox('开机任务或本机数据未完全删除。请查看卸载日志。', mbError, MB_OK);
+    begin
+      if UninstallSilent then
+        Log('AutoLoginUESTC startup task or local data cleanup failed during silent uninstall.')
+      else
+        MsgBox('开机任务或本机数据未完全删除。请查看卸载日志。', mbError, MB_OK);
+    end;
   end;
 end;

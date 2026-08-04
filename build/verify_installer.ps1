@@ -80,10 +80,20 @@ if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue
     throw 'Silent installation must not create a scheduled task'
 }
 
+$dataRoot = Join-Path $env:ProgramData 'AutoLoginUESTC'
+$configPath = Join-Path $dataRoot 'config.json'
+Invoke-SmokeProcess -Name 'installed CLI cleanup' -FilePath $cli -ArgumentList @(
+    '--config', "`"$configPath`"", 'startup', 'uninstall', '--yes'
+)
+if (Test-Path -LiteralPath $dataRoot) {
+    throw 'Installed CLI cleanup left the machine data directory'
+}
+
 Invoke-SmokeProcess -Name 'silent uninstall' -FilePath $uninstaller -ArgumentList @(
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 )
 if (Test-Path -LiteralPath $cli) { throw 'Installed CLI remained after uninstall' }
+if (Test-Path -LiteralPath $dataRoot) { throw 'Silent uninstall left machine data' }
 if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue) {
     throw 'Silent uninstall left an AutoLoginUESTC task'
 }

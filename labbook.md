@@ -219,6 +219,15 @@
 - Interpretation: Windows PowerShell 的 `Start-Process -Wait` 会等待相关子进程树；冒烟只需等待直接启动的安装器或卸载器主进程，并必须有确定超时。
 - Next: 取消两条已挂起运行，完成本地测试和清单校验后推送。
 
+### 2026-08-04 19:29 - 消除静默卸载的错误对话框等待
+
+- Intent: 根据有界冒烟日志定位实际挂起阶段并修复无人值守卸载。
+- Action: 检查 Push run `30904548535`；静默模式下清理失败改为仅写 Inno 日志，不显示 `MsgBox`；冒烟在启动卸载器前直接运行已安装 CLI 的 `startup uninstall --yes`，验证机器数据目录删除，并继续检查卸载器返回、程序文件和计划任务。
+- Files: `installer/AutoLoginUESTC.iss`、`build/verify_installer.ps1`、`tests/test_cli.py`、`labbook.md`。
+- Result: 云端静默安装约 2 秒通过、无 Python CLI 约 0.2 秒通过，静默卸载精确在 120 秒超时；挂起边界已收敛到卸载器错误处理或其内部清理调用。
+- Interpretation: 无人值守卸载不能在任何错误路径弹出等待人工确认的对话框；清理命令和卸载器应分开验收，才能区分数据清理与文件卸载。
+- Next: 本地静态测试和清单校验后推送，观察新增 `installed CLI cleanup` 阶段。
+
 ## Key Figures
 
 无。

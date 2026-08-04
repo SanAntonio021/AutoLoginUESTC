@@ -161,6 +161,18 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("$env:RUNNER_TEMP", script)
         self.assertIn("timeout-minutes: 8", workflow)
 
+    def test_silent_uninstall_cannot_block_on_a_cleanup_dialog(self):
+        installer = (PROJECT_ROOT / "installer" / "AutoLoginUESTC.iss").read_text(
+            encoding="utf-8"
+        )
+        smoke_test = (PROJECT_ROOT / "build" / "verify_installer.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("if UninstallSilent then", installer)
+        self.assertIn("failed during silent uninstall", installer)
+        self.assertIn("-Name 'installed CLI cleanup'", smoke_test)
+        self.assertIn("left the machine data directory", smoke_test)
+
 
 if __name__ == "__main__":
     unittest.main()
