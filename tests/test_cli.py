@@ -170,7 +170,8 @@ class CliTests(unittest.TestCase):
         )
         self.assertIn("if UninstallSilent then", installer)
         self.assertIn("failed during silent uninstall", installer)
-        self.assertIn("-Name 'installed CLI cleanup'", smoke_test)
+        self.assertIn("$cleanupOutput = @(& $cli", smoke_test)
+        self.assertIn("$cleanupExitCode = $LASTEXITCODE", smoke_test)
         self.assertIn("left the machine data directory", smoke_test)
 
 

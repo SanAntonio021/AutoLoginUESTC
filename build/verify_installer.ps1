@@ -82,9 +82,12 @@ if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue
 
 $dataRoot = Join-Path $env:ProgramData 'AutoLoginUESTC'
 $configPath = Join-Path $dataRoot 'config.json'
-Invoke-SmokeProcess -Name 'installed CLI cleanup' -FilePath $cli -ArgumentList @(
-    '--config', "`"$configPath`"", 'startup', 'uninstall', '--yes'
-)
+Write-Host 'Smoke stage: installed CLI cleanup'
+$cleanupOutput = @(& $cli --config $configPath startup uninstall --yes 2>&1)
+$cleanupExitCode = $LASTEXITCODE
+$cleanupOutput | ForEach-Object { Write-Host "$_" }
+if ($cleanupExitCode -ne 0) { throw "Installed CLI cleanup failed: $cleanupExitCode" }
+Write-Host 'Smoke stage passed: installed CLI cleanup'
 if (Test-Path -LiteralPath $dataRoot) {
     throw 'Installed CLI cleanup left the machine data directory'
 }

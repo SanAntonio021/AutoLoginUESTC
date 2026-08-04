@@ -228,6 +228,15 @@
 - Interpretation: 无人值守卸载不能在任何错误路径弹出等待人工确认的对话框；清理命令和卸载器应分开验收，才能区分数据清理与文件卸载。
 - Next: 本地静态测试和清单校验后推送，观察新增 `installed CLI cleanup` 阶段。
 
+### 2026-08-04 19:36 - 保留安装后清理 CLI 的脱敏错误输出
+
+- Intent: 解释安装后直接清理为什么返回退出码 2。
+- Action: 检查 Push run `30905214835`；将清理 CLI 从无输出的 `Start-Process` helper 改为控制台直接调用，捕获并打印 stdout/stderr 和退出码，保留 CLI 内部 60 秒任务操作超时及 Actions 8 分钟上限。
+- Files: `build/verify_installer.ps1`、`tests/test_cli.py`、`labbook.md`。
+- Result: 安装、无 Python CLI 及安装器构建仍通过；新增 `installed CLI cleanup` 阶段约 1.9 秒返回退出码 2，说明不是挂起，具体 `AppError` 文本此前被 helper 丢弃。
+- Interpretation: 下一轮错误文本将区分管理员身份、计划任务操作和受保护目录校验，之后才能做最小修复。
+- Next: 本地复核、更新清单并推送诊断修复。
+
 ## Key Figures
 
 无。
