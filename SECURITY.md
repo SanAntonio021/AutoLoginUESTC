@@ -25,10 +25,10 @@ manual.
 
 ## Network boundary
 
-The UESTC SRun portal currently uses HTTP. Its challenge and hashing protocol
-does not provide the transport guarantees of TLS. Use this software only on a
-network and gateway you trust, and verify `gateway` in `config.json` before
-entering credentials.
+The default UESTC gateway uses HTTPS. The SRun challenge and hashing protocol
+does not replace TLS, so keep certificate validation enabled. Use this software
+only on a network and gateway you trust, and verify `gateway` in `config.json`
+before entering credentials.
 
 `status`, `doctor`, and `setup` do not send a login or logout request. `once`
 and `monitor` can send a real login request when the portal reports offline.

@@ -6,4 +6,4 @@
 4. `status` 与 `doctor` 必须保持无登录、无注销副作用。
 5. 优先使用 Python 标准库；新增依赖前说明必要性并固定版本。
 6. 修改认证算法后，先运行 `python -m unittest discover -s tests -v`。
-7. 当前真实重登录状态为 `UNTESTED`，不得写成已验证或 `PASS`。
+7. 已验证校园认证离线后运行 `once` 可单次重登录，并由 `status` 确认在线；不得扩大表述为 `monitor`、计划任务或重启恢复已验证。

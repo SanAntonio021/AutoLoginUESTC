@@ -95,8 +95,8 @@ py -3 .\uestc_autologin.py test-recovery --timeout 180 --poll-seconds 10
 
 默认 `config.json`：
 
-- 网关：`http://10.253.0.235`
-- `ac_id=3`
+- 网关：`https://aaa.uestc.edu.cn`
+- `ac_id=1`
 - 默认域：`@dx-uestc`
 - 检查周期：30 秒
 - 登录失败重试：15 秒起，最多 300 秒
@@ -106,11 +106,12 @@ py -3 .\uestc_autologin.py test-recovery --timeout 180 --poll-seconds 10
 
 ## 安全边界
 
-- 校园网门户使用 HTTP；SRun 参数处理不能替代 TLS。
+- 默认网关使用 HTTPS；不要把 SRun 参数加密当作 TLS 的替代品。
 - `credentials.dpapi`、临时凭据、日志和 Python 缓存已加入 `.gitignore`。
 - DPAPI `user` 范围绑定当前 Windows 用户和电脑，不适用于其他用户或另一台电脑。
 - 日志不记录账号、密码、MAC 地址或完整认证响应。
-- 真实注销后重登录仍为 `UNTESTED`，不能视为已验证无人值守恢复。
+- 2026-08-04 已验证：门户离线时运行 `once` 返回 `login_ok`，随后 `status`
+  确认在线。该结果只验证本机单次恢复，不代表 `monitor`、开机任务或重启恢复已验证。
 - `test-recovery` 只提供有界、人工确认的测试，不等同于无人值守验证。
 
 详细说明见 [`SECURITY.md`](SECURITY.md)。

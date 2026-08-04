@@ -106,20 +106,48 @@
 - Validation: 15/15 单元测试通过；真实重登录仍未通过，状态继续保持 `UNTESTED`。
 - Next: 推送修复后再做一次用户在场的有界测试；成功条件仍为 `phase=online_confirmed` 且 `ok=true`。
 
+### 2026-08-04 16:19 - 校正当前认证主机与 ac_id
+
+- Intent: 在手机共享承担公网通信时，只读核对网页登录流程，定位 challenge 被拒绝的原因。
+- Action: 确认 `aaa.uestc.edu.cn` 解析到校园认证地址；读取登录页 `CONFIG` 和 `Portal.js`，未提交凭据。网页登录使用当前页面主机调用 challenge，页面给出 `ac_id=1`；旧配置仍为另一认证地址和 `ac_id=3`。
+- Files: `config.json`、`uestc_autologin.py`、`README.md`。
+- Command: `py -3 -m py_compile uestc_autologin.py`；`py -3 -m unittest discover -s tests -v`；`py -3 uestc_autologin.py status`；`py -3 uestc_autologin.py doctor`。
+- Result: 15/15 单元测试通过；新网关下 `status` 正确报告离线并识别客户端 IP；`doctor` 全部通过，challenge 返回客户端 IP 和服务器版本；未发送登录或注销请求。
+- Interpretation: 旧认证主机是此前 challenge 被拒绝的主要原因。真实重登录仍未达到 `online_confirmed`，继续保持 `UNTESTED`。
+- Next: 用户当次授权后，再运行一次有界真实登录测试。
+
+### 2026-08-04 16:24 - 真实离线后单次重登录通过
+
+- Intent: 验证校园认证已离线时，本地客户端能否使用已保存的 DPAPI 凭据恢复在线。
+- Preconditions: 手机共享承担公网通信；校园认证地址仍经校园以太网访问；`status` 明确报告 `online=false`。
+- Command: `py -3 uestc_autologin.py once`；随后独立运行 `py -3 uestc_autologin.py status`。
+- Result: `once` 返回 `ok=true`、`error=ok`、`message=login_ok`；随后 `status` 返回 `online=true`、`portal_error=ok`。本轮没有注销调用，也没有自动重试。
+- Interpretation: 本机“校园认证离线后单次恢复”验证通过。该结果不证明 `monitor`、Windows 开机任务或电脑重启后的无人值守恢复已经通过。
+- Next: 单独设计并授权验证持续监控与开机启动。
+
+### 2026-08-04 17:00 - v0.4.0 无人值守版 kickoff
+
+- Intent: 把已验证的单次恢复扩展为可公开安装、可在 Windows 登录前运行的 Windows 11 x64 程序。
+- Current judgment: 认证核心已经通过真实离线恢复；缺口集中在门户自动发现、受保护安装、机器级凭据 ACL、`SYSTEM` 任务、图形向导、独立构建和跨电脑验收。
+- Planned files: 认证核心包、CLI/GUI 入口、启动任务脚本、构建与安装配置、测试、README/SECURITY 和 GitHub Actions。
+- Planned commands: 单元测试、敏感信息扫描、PyInstaller 6.21.0 `onedir` 构建、Inno Setup 6.7.3 安装器构建及无 Python 冒烟测试。
+- Expected artifacts: 无 Logo 中文向导、`AutoLoginUESTC.exe`、`AutoLoginUESTC-CLI.exe`、Windows x64 安装器、SHA-256 清单和脱敏验收报告。
+- Safety boundary: 实现阶段不创建计划任务、不调用下线接口、不重启；这些操作仍在独立授权关口执行。
+- Next: 固化当前认证地址修复基线，再开始模块化实现。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-本地 APP、首次运行向导和有界重登录测试模式已完成。13/13 离线测试通过；真实注销和重登录仍未执行，未创建计划任务。
+本地 APP、首次运行向导和有界重登录测试模式已完成。15/15 单元测试通过；当前认证主机和 `ac_id` 已按实际登录页校正，只读 `status` 与 `doctor` 通过；真实离线后运行 `once` 已恢复在线。未验证持续监控、开机任务或电脑重启。
 
 ## Open Issues
 
-- 尚未进行真实注销和重登录验证。
+- 尚未验证 `monitor` 持续运行时的自动恢复。
 - 尚未安装为 `SYSTEM` 开机任务。
-- 尚未录入凭据。
 
 ## Next Step
 
-先由用户在电脑前完成 `TEST_RECOVERY.md` 的受控测试；真实测试通过后再讨论开机启动。
+单独设计并授权验证持续监控与开机启动；不能把本次 `once` 结果直接当作重启恢复结果。

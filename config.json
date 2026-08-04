@@ -1,6 +1,6 @@
 {
-  "gateway": "http://10.253.0.235",
-  "ac_id": "3",
+  "gateway": "https://aaa.uestc.edu.cn",
+  "ac_id": "1",
   "domain": "@dx-uestc",
   "request_timeout_seconds": 6,
   "check_interval_seconds": 30,

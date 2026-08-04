@@ -86,7 +86,7 @@ class AppConfig:
 
         config = cls(
             gateway=gateway,
-            ac_id=str(raw.get("ac_id", "3")),
+            ac_id=str(raw.get("ac_id", "1")),
             domain=str(raw.get("domain", "@dx-uestc")),
             request_timeout_seconds=float(raw.get("request_timeout_seconds", 6)),
             check_interval_seconds=float(raw.get("check_interval_seconds", 30)),
