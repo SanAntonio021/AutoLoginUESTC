@@ -13,6 +13,7 @@ Windows 本地增强版。
 - `doctor`：检查 Windows、状态接口和 challenge 接口，不登录、不注销。
 - `once`：仅当门户明确报告离线时尝试一次登录。
 - `monitor`：持续检查在线状态，离线时按指数退避尝试恢复登录。
+- `test-recovery`：等待用户手动断开认证后，在限时窗口内确认并尝试一次重新登录。
 - `credentials`：检查、更新或删除 Windows DPAPI 加密凭据。
 
 没有注销命令。当前版本不会安装计划任务或 Windows 服务。
@@ -67,6 +68,22 @@ py -3 .\uestc_autologin.py monitor
 `once` 和 `monitor` 都先读取状态。门户报告在线时不会登录；门户报告离线时才读取
 DPAPI 凭据并尝试登录。`monitor` 只在当前终端进程运行期间有效。
 
+## 受控重登录测试
+
+人在电脑前时，可运行 `test-recovery.cmd`，或：
+
+```powershell
+py -3 .\uestc_autologin.py test-recovery --timeout 180 --poll-seconds 10
+```
+
+测试保持 Wi-Fi/Ethernet 网卡连接，由用户在另一个窗口手动断开校园网认证。程序不会
+调用注销接口；用户先输入 `y` 授权本次测试最多登录一次，随后程序仅在检测到门户离线
+时发送该请求。测试结束后自动退出，不会变成长期后台进程。详细步骤见
+[`TEST_RECOVERY.md`](TEST_RECOVERY.md)。
+
+这里的“断开”指认证会话或互联网访问失效，而不是让 Windows 网络适配器变成
+`Disconnected`。适配器本身断开时，任何客户端都无法访问认证网关。
+
 ## 关于电脑重启
 
 本版本先提供本地客户端和安全配置流程，尚未自动创建开机计划任务。因此，只有在
@@ -93,6 +110,7 @@ DPAPI 凭据并尝试登录。`monitor` 只在当前终端进程运行期间有�
 - DPAPI `user` 范围绑定当前 Windows 用户和电脑，不适用于其他用户或另一台电脑。
 - 日志不记录账号、密码、MAC 地址或完整认证响应。
 - 真实注销后重登录仍为 `UNTESTED`，不能视为已验证无人值守恢复。
+- `test-recovery` 只提供有界、人工确认的测试，不等同于无人值守验证。
 
 详细说明见 [`SECURITY.md`](SECURITY.md)。
 

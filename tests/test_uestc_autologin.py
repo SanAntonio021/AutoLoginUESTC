@@ -65,11 +65,64 @@ class FakeOpener:
 
 
 class FakeCredentialStore:
-    def __init__(self):
+    def __init__(self, configured: bool = False):
         self.saved: tuple[str, str, str] | None = None
+        self.configured = configured
 
     def save(self, username: str, password: str, scope: str) -> None:
         self.saved = (username, password, scope)
+
+    def inspect(self) -> dict[str, str | bool]:
+        return {"configured": self.configured or self.saved is not None, "scope": "user"}
+
+    def load(self) -> tuple[str, str]:
+        return ("student@dx-uestc", "Dummy#123")
+
+
+class RecoveryFakeClient:
+    def __init__(self, statuses: list[dict[str, str]], login_ok: bool = True):
+        self.statuses = iter(statuses)
+        self.login_ok = login_ok
+        self.login_calls = 0
+        self.config = test_config()
+
+    def status(self) -> dict[str, str]:
+        try:
+            return next(self.statuses)
+        except StopIteration:
+            return {"error": "not_online_error"}
+
+    def login(self, username: str, password: str) -> dict[str, str | bool]:
+        self.login_calls += 1
+        return {"ok": self.login_ok, "error": "ok" if self.login_ok else "auth_error"}
+
+
+class FakeClock:
+    def __init__(self):
+        self.value = 0.0
+
+    def monotonic(self) -> float:
+        self.value += 1.0
+        return self.value
+
+    def sleep(self, seconds: int) -> None:
+        self.value += seconds
+
+
+class QuietLogger:
+    def info(self, *args, **kwargs):
+        pass
+
+    def warning(self, *args, **kwargs):
+        pass
+
+    def error(self, *args, **kwargs):
+        pass
+
+
+def run_recovery_silently(*args, **kwargs):
+    with redirect_stdout(StringIO()):
+        return app.run_recovery_test(*args, **kwargs)
 
 
 def test_config() -> app.AppConfig:
@@ -187,6 +240,65 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(self.opener.requests[0].split("?", 1)[0].endswith("/rad_user_info"))
         self.assertNotIn("must-not-be-printed@dx-uestc", stdout.getvalue())
         self.assertNotIn("Dummy#123", stdout.getvalue())
+
+    def test_recovery_test_waits_for_offline_then_confirms_online(self):
+        client = RecoveryFakeClient(
+            [
+                {"error": "ok"},
+                {"error": "ok"},
+                {"error": "not_online_error"},
+                {"error": "ok"},
+            ]
+        )
+        clock = FakeClock()
+        store = FakeCredentialStore(configured=True)
+        answers = iter(["y"])
+        result = run_recovery_silently(
+            client,
+            store,
+            QuietLogger(),
+            timeout_seconds=30,
+            poll_seconds=5,
+            input_fn=lambda prompt: next(answers),
+            sleep_fn=clock.sleep,
+            monotonic_fn=clock.monotonic,
+        )
+        self.assertEqual(result, 0)
+        self.assertEqual(client.login_calls, 1)
+
+    def test_recovery_test_cancel_never_sends_login(self):
+        client = RecoveryFakeClient([{"error": "ok"}])
+        clock = FakeClock()
+        answers = iter(["n"])
+        result = run_recovery_silently(
+            client,
+            FakeCredentialStore(configured=True),
+            QuietLogger(),
+            timeout_seconds=30,
+            poll_seconds=5,
+            input_fn=lambda prompt: next(answers),
+            sleep_fn=clock.sleep,
+            monotonic_fn=clock.monotonic,
+        )
+        self.assertEqual(result, 4)
+        self.assertEqual(client.login_calls, 0)
+
+    def test_recovery_test_timeout_before_offline_never_sends_login(self):
+        client = RecoveryFakeClient([{"error": "ok"}] * 10)
+        clock = FakeClock()
+        answers = iter(["y"])
+        result = run_recovery_silently(
+            client,
+            FakeCredentialStore(configured=True),
+            QuietLogger(),
+            timeout_seconds=30,
+            poll_seconds=5,
+            input_fn=lambda prompt: next(answers),
+            sleep_fn=clock.sleep,
+            monotonic_fn=clock.monotonic,
+        )
+        self.assertEqual(result, 4)
+        self.assertEqual(client.login_calls, 0)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows DPAPI test")

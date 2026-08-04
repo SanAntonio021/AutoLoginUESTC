@@ -76,13 +76,23 @@
 - Interpretation: 本地增强版可发布。账号来自当前门户会话，密码仍必须由用户手动输入；浏览器保存数据不在读取范围内。
 - Next: 创建 GitHub 原生 Fork，在独立分支提交并创建 Draft PR。
 
+### 2026-08-04 10:08 - 增加有界重登录测试模式
+
+- Intent: 在不切断网卡、不由程序注销的前提下，让用户可以在电脑前验证认证会话断开后的恢复路径。
+- Action: 新增 `test-recovery` 命令和 `test-recovery.cmd`；测试要求初始在线，用户输入 `y` 预先授权限时窗口内最多登录一次，随后等待用户手动断开认证，并在成功、取消或超时后退出。
+- Files: `uestc_autologin.py`、`tests/test_uestc_autologin.py`、`test-recovery.cmd`、`TEST_RECOVERY.md`、`README.md`、`SECURITY.md`、`.gitignore`。
+- Command: `py -3 -m py_compile uestc_autologin.py`；`py -3 -m unittest discover -s tests -v`；`py -3 uestc_autologin.py test-recovery --help`。
+- Result: 语法检查通过；13/13 单元测试通过；成功、取消和超时路径均未产生多余登录调用；未执行真实注销或真实重登录。
+- Interpretation: 测试流程已具备本地离线记录和人工确认边界，下一步可由用户在电脑前执行真实受控测试。
+- Next: 用户先运行 `setup.cmd` 配置凭据，再按 `TEST_RECOVERY.md` 执行受控测试。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-本地 APP 与首次运行向导已完成。10/10 离线测试与真实只读接口检查通过；未配置凭据、未创建计划任务、未发起登录或注销。
+本地 APP、首次运行向导和有界重登录测试模式已完成。13/13 离线测试通过；真实注销和重登录仍未执行，未创建计划任务。
 
 ## Open Issues
 
@@ -92,4 +102,4 @@
 
 ## Next Step
 
-实现安全的首次运行向导并完成公开 Fork 发布；真实注销重登录测试继续保持暂停。
+先由用户在电脑前完成 `TEST_RECOVERY.md` 的受控测试；真实测试通过后再讨论开机启动。

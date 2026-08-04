@@ -27,7 +27,7 @@ from typing import Any
 from urllib import error, parse, request
 
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 CUSTOM_BASE64_ALPHABET = (
     "LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA"
 )
@@ -706,6 +706,148 @@ def run_monitor(
         retry = min(retry * 2, client.config.retry_max_seconds)
 
 
+def run_recovery_test(
+    client: SrunClient,
+    store: CredentialStore,
+    logger: logging.Logger,
+    timeout_seconds: int = 180,
+    poll_seconds: int = 10,
+    input_fn: Any = input,
+    sleep_fn: Any = time.sleep,
+    monotonic_fn: Any = time.monotonic,
+) -> int:
+    """Run a bounded, user-confirmed re-login test without logging out."""
+    if not 30 <= timeout_seconds <= 900:
+        raise ConfigError("test timeout must be between 30 and 900 seconds")
+    if not 5 <= poll_seconds <= 60:
+        raise ConfigError("test poll interval must be between 5 and 60 seconds")
+    if poll_seconds >= timeout_seconds:
+        raise ConfigError("test poll interval must be shorter than timeout")
+
+    metadata = store.inspect()
+    if not metadata["configured"]:
+        raise CredentialError("Configure credentials before running the recovery test")
+
+    baseline = client.status()
+    if not status_is_online(baseline):
+        raise PortalError("Start the recovery test while the portal reports online")
+
+    # Decrypt before the user disconnects the portal session, so a bad DPAPI
+    # file is caught while manual browser recovery is still available.
+    username, password = store.load()
+    print(
+        "Recovery test ready. Keep the Wi-Fi/Ethernet adapter connected; "
+        "disconnect only the UESTC authentication session."
+    )
+    print(
+        "Use another window to disconnect the UESTC authentication session "
+        "after the timed window starts."
+    )
+    answer = input_fn(
+        "Arm the test and allow at most one login request after offline is observed? "
+        "[y/N]: "
+    ).strip().lower()
+    if answer not in {"y", "yes"}:
+        print_json(
+            {
+                "ok": False,
+                "mode": "test-recovery",
+                "phase": "cancelled",
+                "login_attempted": False,
+                "action": "cancelled; no login request sent",
+            }
+        )
+        return 4
+
+    start = monotonic_fn()
+    deadline = start + timeout_seconds
+    offline_seen = False
+    login_attempted = False
+
+    logger.info(
+        "Recovery test started; timeout=%ss poll=%ss", timeout_seconds, poll_seconds
+    )
+    while monotonic_fn() < deadline:
+        try:
+            status = client.status()
+        except PortalError as exc:
+            logger.warning("Status unavailable during recovery test: %s", exc)
+            sleep_fn(poll_seconds)
+            continue
+
+        if not offline_seen:
+            if status_is_online(status):
+                sleep_fn(poll_seconds)
+                continue
+
+            offline_seen = True
+            logger.warning("Portal reports offline; attempting the armed login")
+            print("Portal reports offline. Sending the one armed login request.")
+            login_attempted = True
+            try:
+                result = client.login(username, password)
+            except (PortalError, CredentialError) as exc:
+                logger.error("Recovery login failed: %s", exc)
+                print_json(
+                    {
+                        "ok": False,
+                        "mode": "test-recovery",
+                        "phase": "login_error",
+                        "login_attempted": True,
+                        "error": str(exc),
+                        "action": "one login request attempted; no logout or adapter change",
+                    }
+                )
+                return 3
+            if not result["ok"]:
+                logger.error("Recovery login rejected; error=%s", result["error"])
+                print_json(
+                    {
+                        "ok": False,
+                        "mode": "test-recovery",
+                        "phase": "login_rejected",
+                        "login_attempted": True,
+                        "error": result["error"],
+                        "action": "one login request attempted; no logout or adapter change",
+                    }
+                )
+                return 3
+            logger.info("Recovery login accepted; waiting for online confirmation")
+        elif status_is_online(status):
+            elapsed = round(max(0.0, monotonic_fn() - start), 1)
+            logger.info("Recovery test confirmed online after %.1f seconds", elapsed)
+            print_json(
+                {
+                    "ok": True,
+                    "mode": "test-recovery",
+                    "phase": "online_confirmed",
+                    "login_attempted": True,
+                    "elapsed_seconds": elapsed,
+                    "action": "one login request sent; no logout or adapter change",
+                }
+            )
+            return 0
+        sleep_fn(poll_seconds)
+
+    phase = "waiting_for_offline" if not offline_seen else "online_confirmation_timeout"
+    action = (
+        "no login request sent"
+        if not login_attempted
+        else "one login request attempted; no logout or adapter change"
+    )
+    print_json(
+        {
+            "ok": False,
+            "mode": "test-recovery",
+            "phase": phase,
+            "login_attempted": login_attempted,
+            "timeout_seconds": timeout_seconds,
+            "action": f"timed out; {action}",
+        }
+    )
+    return 4
+
+
 def build_parser(default_config: Path) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(default_config), help="Config JSON path")
@@ -720,6 +862,12 @@ def build_parser(default_config: Path) -> argparse.ArgumentParser:
     subparsers.add_parser("once", help="Login only when portal reports offline")
     monitor = subparsers.add_parser("monitor", help="Run continuous online monitor")
     monitor.add_argument("--verbose", action="store_true")
+    recovery_test = subparsers.add_parser(
+        "test-recovery",
+        help="Run a bounded, user-confirmed re-login test; never logs out",
+    )
+    recovery_test.add_argument("--timeout", type=int, default=180)
+    recovery_test.add_argument("--poll-seconds", type=int, default=10)
 
     credentials = subparsers.add_parser("credentials", help="Manage DPAPI credential file")
     credential_commands = credentials.add_subparsers(dest="credential_command", required=True)
@@ -755,6 +903,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "monitor":
             logger = configure_logging(config_path.parent, args.verbose)
             return run_monitor(client, store, logger)
+        if args.command == "test-recovery":
+            logger = configure_logging(config_path.parent, verbose=True)
+            return run_recovery_test(
+                client,
+                store,
+                logger,
+                timeout_seconds=args.timeout,
+                poll_seconds=args.poll_seconds,
+            )
         if args.command == "credentials":
             if args.credential_command == "check":
                 print_json(store.inspect())

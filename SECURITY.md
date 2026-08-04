@@ -32,7 +32,9 @@ entering credentials.
 
 `status`, `doctor`, and `setup` do not send a login or logout request. `once`
 and `monitor` can send a real login request when the portal reports offline.
-There is no logout command.
+`test-recovery` sends at most one login request, and only after the user arms
+the bounded test with `y` and an offline status is observed. There is no logout
+command.
 
 ## Reporting a vulnerability
 
