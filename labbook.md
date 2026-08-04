@@ -246,6 +246,15 @@
 - Interpretation: 卸载成功标准是 `Monitor` 任务、程序和机器数据不存在；Task Scheduler 中不存在或无法访问的空文件夹不是残留任务。
 - Next: 本地测试、更新清单并推送，重新验证直接清理和静默卸载。
 
+### 2026-08-04 19:52 - 明确任务不存在时的 PowerShell 成功退出
+
+- Intent: 处理 COM 清理已捕获后清理 CLI 仍返回相同泛化错误。
+- Action: 将任务移除脚本从指定不存在 `TaskPath` 的查询改为 `Get-ScheduledTask -ErrorAction Stop` 后按路径和名称过滤；任务对象存在时通过管道停止并严格注销；成功路径末尾显式 `exit 0`。
+- Files: `autologinuestc_startup.py`、`tests/test_startup.py`、`labbook.md`。
+- Result: Push run `30906274159` 仍在无任务环境约 1.8 秒返回 PowerShell 非零；此前冒烟脚本相同的任务查询未抛异常，说明问题是子 PowerShell 对“已静默处理的不存在路径”仍保留失败退出状态。
+- Interpretation: 幂等卸载必须把“任务不存在”定义为成功，同时不能掩盖任务存在时的注销失败；全局严格查询、对象过滤和显式成功退出满足两者。
+- Next: 本地复核生成脚本和单元测试，更新清单后推送。
+
 ## Key Figures
 
 无。

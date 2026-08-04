@@ -192,6 +192,9 @@ class TaskTests(unittest.TestCase):
         remove_script = startup.build_task_remove_script()
         self.assertIn("DeleteFolder('AutoLoginUESTC'", remove_script)
         self.assertIn("try {\n    $scheduler = New-Object", remove_script)
+        self.assertIn("Get-ScheduledTask -ErrorAction Stop | Where-Object", remove_script)
+        self.assertNotIn("Get-ScheduledTask -TaskPath", remove_script)
+        self.assertTrue(remove_script.endswith("exit 0"))
 
     def test_task_status_validation_accepts_only_exact_contract(self):
         result = startup.validate_task_status(

@@ -464,12 +464,16 @@ Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -
 def build_task_remove_script(task_name: str = TASK_NAME) -> str:
     return f"""
 $ErrorActionPreference = 'Stop'
-$task = Get-ScheduledTask -TaskPath {_ps_quote(TASK_PATH)} -TaskName {_ps_quote(task_name)} -ErrorAction SilentlyContinue
+$taskPath = {_ps_quote(TASK_PATH)}
+$taskName = {_ps_quote(task_name)}
+$task = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {{
+  $_.TaskPath -eq $taskPath -and $_.TaskName -eq $taskName
+}}) | Select-Object -First 1
 if ($null -ne $task) {{
-  Stop-ScheduledTask -TaskPath {_ps_quote(TASK_PATH)} -TaskName {_ps_quote(task_name)} -ErrorAction SilentlyContinue
-  Unregister-ScheduledTask -TaskPath {_ps_quote(TASK_PATH)} -TaskName {_ps_quote(task_name)} -Confirm:$false
+  $task | Stop-ScheduledTask -ErrorAction SilentlyContinue
+  $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop
 }}
-$remaining = @(Get-ScheduledTask -TaskPath {_ps_quote(TASK_PATH)} -ErrorAction SilentlyContinue)
+$remaining = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {{ $_.TaskPath -eq $taskPath }})
 if ($remaining.Count -eq 0) {{
   try {{
     $scheduler = New-Object -ComObject 'Schedule.Service'
@@ -478,6 +482,7 @@ if ($remaining.Count -eq 0) {{
     $rootFolder.DeleteFolder('AutoLoginUESTC', 0)
   }} catch {{ }}
 }}
+exit 0
 """.strip()
 
 
