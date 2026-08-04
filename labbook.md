@@ -183,6 +183,15 @@
 - Interpretation: Runner 同时安装多个 Python 时，`py -3` 不保证使用 `setup-python` 选定版本；PATH 中的 `python.exe` 才与前序 pip 安装环境一致。
 - Next: 本地用修正后的脚本干净构建，更新清单后提交并再次监控 CI。
 
+### 2026-08-04 18:56 - 改用 Inno Setup 官方便携提取模式
+
+- Intent: 定位解释器修复后的下一处云端失败，并继续验证安装器链路。
+- Action: 检查 Push run `30902310439` 和 PR run `30902313246`；对照 Inno Setup 6.7.3 官方 `setup.iss`、`isportable.iss` 与官方 Windows Actions，将编译器准备步骤改为 `/PORTABLE=1 /NOICONS /TASKS=`，并增加退出码和 `ISCC.exe` 存在性检查。
+- Files: `.github/workflows/windows.yml`、`tests/test_cli.py`、`labbook.md`。
+- Result: 两条云端运行均已通过 Python 3.13.1、扫描、43/43 测试和 PyInstaller onedir 构建，随后在普通 Inno Setup 安装模式下返回非零；便携模式修复后本地 44/44 测试通过，安全扫描 0 项发现。
+- Interpretation: Python 解释器问题已关闭；当前剩余风险收敛到 CI 的 Inno Setup 便携提取、安装器编译及静默安装/卸载冒烟。
+- Next: 更新清单、提交推送，再监控两条 CI；全部通过后才触发不可见 Draft Release。
+
 ## Key Figures
 
 无。

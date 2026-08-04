@@ -127,6 +127,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("Select-Object -First 1", script)
         self.assertNotIn("& py -3", script)
 
+    def test_ci_prepares_inno_setup_in_portable_mode(self):
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "windows.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("'/PORTABLE=1'", workflow)
+        self.assertIn("'/NOICONS'", workflow)
+        self.assertIn("'/TASKS='", workflow)
+        self.assertIn("Test-Path -LiteralPath $isccPath -PathType Leaf", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
