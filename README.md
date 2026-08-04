@@ -1,133 +1,146 @@
 # AutoLoginUESTC
 
-Windows 本地增强版。
+Windows 11 x64 无人值守增强版。
 
 本项目是 [`b71db892/AutoLoginUESTC`](https://github.com/b71db892/AutoLoginUESTC)
-的 Fork。保留上游 SRun 认证算法，重写 Windows 本地运行层，适配电子科技大学
-当前深澜认证接口。
+的 Fork。保留上游项目名称、Fork 关系、SRun 认证算法和源码使用方式；新增 Windows
+图形向导、独立程序、受保护的开机任务和脱敏验收报告。项目没有 Logo。
 
-## 当前能力
+## 当前状态
 
-- `setup`：读取当前在线状态中的账号，脱敏显示并由用户确认；密码在终端隐藏输入两次。
-- `status`：只读取并脱敏显示在线状态。
-- `doctor`：检查 Windows、状态接口和 challenge 接口，不登录、不注销。
-- `once`：仅当门户明确报告离线时尝试一次登录。
-- `monitor`：持续检查在线状态，离线时按指数退避尝试恢复登录。
-- `test-recovery`：等待用户手动断开认证后，在限时窗口内确认并尝试一次重新登录。
-- `credentials`：检查、更新或删除 Windows DPAPI 加密凭据。
+`v0.4.0` 代码和构建流程已实现，正式发布仍受两台实体电脑验收约束。当前已经确认：
 
-没有注销命令。当前版本不会安装计划任务或 Windows 服务。
+- `https://aaa.uestc.edu.cn`、`ac_id=1` 的单次离线恢复通过。
+- 自动发现同源门户、`CONFIG.acid`、客户端 IP、认证主机和账号域。
+- 跨域跳转或跨域认证地址会在跟随前被拒绝。
+- 源码单元测试和无特权构建检查可自动运行。
 
-## 系统要求
+尚未完成的发布门槛：本机 SYSTEM 开机任务、真实重启恢复，以及第二台无 Python 的
+Windows 11 x64 电脑验收。通过前，Draft PR 和 Draft Release 都不应转为正式发布。
 
-- Windows 10 或 Windows 11
-- Python 3.10 或更高版本
-- 能访问电子科技大学校园网认证网关
+## 安装与首次配置
 
-只使用 Python 标准库，无需安装第三方 Python 包。
+从 Draft Release 下载同一版本的以下文件，并先按 [`SMARTSCREEN.md`](SMARTSCREEN.md)
+核对 SHA-256：
 
-## 首次配置
+- `AutoLoginUESTC-v0.4.0-windows-x64-setup.exe`
+- `SHA256SUMS.txt`
 
-下载或克隆仓库后，双击 `setup.cmd`，或在 PowerShell 中运行：
+安装程序请求管理员权限，默认安装到：
 
-```powershell
-py -3 .\uestc_autologin.py setup
+```text
+C:\Program Files\AutoLoginUESTC
 ```
 
-如果电脑当前已登录校园网，向导会通过 `/cgi-bin/rad_user_info` 识别当前账号，
-只显示脱敏结果。确认账号后，在终端输入两次密码。密码不会显示，也不会写入
-`config.json`；完整账号和密码会保存到当前 Windows 用户可解密的
-`credentials.dpapi`。
+安装后打开无 Logo 中文向导，依次完成：
 
-向导不会读取 Chrome 或 Edge 的密码库、Cookie、LocalStorage，也不会发送登录或
-注销请求。无法识别在线账号时，可手动输入账号；未带运营商后缀的账号会使用
-`config.json` 中的 `domain`。
+1. 检测门户。
+2. 输入账号和密码，保存机器级 DPAPI 凭据。
+3. 运行 SYSTEM 自检并启用开机认证。
+4. 查看验证状态或导出验收报告。
 
-## 无登录检查
+在线时，向导从只读状态接口识别完整账号。离线时可选择门户当前支持的
+`@dx-uestc`、`@dx`，也可直接输入完整账号。密码只在已提权向导进程中输入，
+不会通过命令行参数、环境变量、临时文件或进程间消息传递。
 
-双击 `run-status.cmd`、`run-doctor.cmd`，或运行：
+向导不读取浏览器密码库、Cookie、LocalStorage 或保存的表单数据。
+
+## 开机认证
+
+启用后创建：
+
+```text
+\AutoLoginUESTC\Monitor
+```
+
+任务以 `SYSTEM`、`ServiceAccount`、最高权限运行；开机延迟 30 秒；不要求 Windows
+先具备互联网；允许电池运行；程序崩溃后每 60 秒重启，最多 3 次；不设执行时限。
+监控进程使用全局互斥量，并在失败后按 15 至 300 秒指数退避。
+
+程序只恢复校园网门户认证。它不会：
+
+- 登录 Windows；
+- 安装或配置 ToDesk、Tailscale 等远控软件；
+- 启用、禁用或重置网卡；
+- 修改路由、DNS 或代理；
+- 主动注销校园网。
+
+ToDesk 等远控服务必须由用户提前安装并设置为 Windows 服务自动启动。
+
+## 文件与权限
+
+```text
+C:\Program Files\AutoLoginUESTC\     程序和随包文档
+C:\ProgramData\AutoLoginUESTC\      配置、凭据、状态和日志
+```
+
+`ProgramData` 私有目录关闭 ACL 继承，只允许 `SYSTEM` 和本机
+`Administrators` 完全访问。机器级 DPAPI 仍依赖该 ACL：能够读取密文的本机主体可能在
+同一电脑上调用 DPAPI 解密，因此不能单独依赖 DPAPI 文件格式。
+
+`state.json` 只包含版本、时间、在线布尔值、最后动作、脱敏错误码和运行身份；不包含
+账号、密码、客户端 IP 或完整门户响应。日志同样不记录这些字段。
+
+## CLI
+
+安装版：
+
+```powershell
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' discover
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' status
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' doctor
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' startup status
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' startup self-test
+& 'C:\Program Files\AutoLoginUESTC\AutoLoginUESTC-CLI.exe' acceptance-report --output .
+```
+
+兼容入口仍可使用：
 
 ```powershell
 py -3 .\uestc_autologin.py status
 py -3 .\uestc_autologin.py doctor
-py -3 .\uestc_autologin.py credentials check
-```
-
-这些命令不会发送登录或注销请求。`doctor` 会调用 challenge 接口检查兼容性，但
-不会提交凭据。
-
-## 登录命令
-
-以下命令可能发送真实登录请求：
-
-```powershell
 py -3 .\uestc_autologin.py once
 py -3 .\uestc_autologin.py monitor
 ```
 
-`once` 和 `monitor` 都先读取状态。门户报告在线时不会登录；门户报告离线时才读取
-DPAPI 凭据并尝试登录。`monitor` 只在当前终端进程运行期间有效。
+`status`、`doctor`、`discover` 和 SYSTEM `self-test` 不登录、不注销。`self-test` 会创建
+一个短期 SYSTEM 任务，用该身份解密机器凭据并检查 status/challenge，完成后立即删除。
+`once` 和 `monitor` 只在门户明确报告离线时发送登录请求。
 
-## 受控重登录测试
+没有注销命令。真实恢复测试由用户在网页点击“下线”后触发。
 
-人在电脑前时，可运行 `test-recovery.cmd`，或：
+## 卸载与更新
 
-```powershell
-py -3 .\uestc_autologin.py test-recovery --timeout 180 --poll-seconds 10
-```
+卸载程序会明确询问是否删除机器凭据：
 
-测试不需要拔网线。你可以让 Windows 网络连接暂时断开，或在门户中断开校园网认证；
-程序会等待网关恢复可访问。程序不会调用注销接口；用户先输入 `y` 授权本次测试最多
-登录一次，随后程序仅在检测到门户离线时发送该请求。测试结束后自动退出，不会变成
-长期后台进程。详细步骤见
-[`TEST_RECOVERY.md`](TEST_RECOVERY.md)。
+- 选择删除：移除任务、程序、配置、凭据、状态和日志。
+- 选择保留：移除任务、程序、状态和日志，保留配置与凭据。
 
-程序只负责校园网认证，不负责恢复 Windows 底层网络连接。网络连接保持
-`Disconnected` 时，任何客户端都无法访问认证网关；连接恢复后测试才会继续。
+更新时，安装器先停止旧任务并保留配置与凭据；替换受保护程序后运行 SYSTEM 自检；
+自检通过才恢复原任务。自检失败时任务保持停用，避免错误版本持续登录。
 
-## 关于电脑重启
+## 验收
 
-本版本先提供本地客户端和安全配置流程，尚未自动创建开机计划任务。因此，只有在
-用户登录 Windows 并启动 `monitor` 后，程序才会持续工作。将它用于无人值守远控前，
-还需要单独设计并验证开机启动方式；当前项目不会自行修改系统配置。
+当前电脑和第二台无 Python 的 Windows 11 x64 电脑都必须按
+[`ACCEPTANCE.md`](ACCEPTANCE.md) 完成：安装、SYSTEM 自检、网页下线恢复、重启恢复、
+卸载和脱敏报告检查。所有真实下线、计划任务安装和重启测试都需要用户当次明确执行。
 
-## 配置
-
-默认 `config.json`：
-
-- 网关：`https://aaa.uestc.edu.cn`
-- `ac_id=1`
-- 默认域：`@dx-uestc`
-- 检查周期：30 秒
-- 登录失败重试：15 秒起，最多 300 秒
-
-不同校区、楼宇或运营商可能使用不同网关、`ac_id` 和域。应按实际门户核对，不能仅
-按地点猜测。
-
-## 安全边界
-
-- 默认网关使用 HTTPS；不要把 SRun 参数加密当作 TLS 的替代品。
-- `credentials.dpapi`、临时凭据、日志和 Python 缓存已加入 `.gitignore`。
-- DPAPI `user` 范围绑定当前 Windows 用户和电脑，不适用于其他用户或另一台电脑。
-- 日志不记录账号、密码、MAC 地址或完整认证响应。
-- 2026-08-04 已验证：门户离线时运行 `once` 返回 `login_ok`，随后 `status`
-  确认在线。该结果只验证本机单次恢复，不代表 `monitor`、开机任务或重启恢复已验证。
-- `test-recovery` 只提供有界、人工确认的测试，不等同于无人值守验证。
-
-详细说明见 [`SECURITY.md`](SECURITY.md)。
-
-## 测试
+## 源码测试与构建
 
 ```powershell
-py -3 -m py_compile .\uestc_autologin.py
 py -3 -m unittest discover -s tests -v
+py -3 tools\security_scan.py
+py -3 -m pip install -r requirements-build.txt
+.\build\build_windows.ps1 -Clean
+.\build\build_installer.ps1
 ```
 
-执行记录见 [`labbook.md`](labbook.md)。第三方来源见
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+构建固定使用 PyInstaller `6.21.0` 的 `onedir` 模式和 Inno Setup `6.7.3`。
+GitHub Actions 运行单元测试、敏感信息扫描、独立程序构建、安装/卸载冒烟测试，并生成
+`SHA256SUMS.txt`。第一版不签名，SmartScreen 处理方式见随包说明。
 
-## 来源与许可
+## 许可与来源
 
-本项目保留与上游相同的 `AutoLoginUESTC` 名称，并通过 GitHub Fork 关系标明来源。
-认证算法来自上游及其引用项目，其余 Windows 本地运行代码为本 Fork 的增强内容。
-项目按 [`LICENSE`](LICENSE) 中的 MIT License 发布。
+项目按 [`LICENSE`](LICENSE) 中的 MIT License 发布。上游与构建运行时来源见
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，完整第三方许可文本位于
+[`licenses`](licenses)。

@@ -5,3 +5,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .coverage
+state.json
+dist/
+artifacts/
+build/pyinstaller/
+installer/output/

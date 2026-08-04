@@ -135,6 +135,36 @@
 - Safety boundary: 实现阶段不创建计划任务、不调用下线接口、不重启；这些操作仍在独立授权关口执行。
 - Next: 固化当前认证地址修复基线，再开始模块化实现。
 
+### 2026-08-04 18:10 - v0.4.0 核心、启动层和 GUI 首轮实现
+
+- Intent: 在不修改本机计划任务、不注销、不重启的边界内完成无人值守版代码骨架和安全合同。
+- Action: 版本升至 `0.4.0`；新增严格同源跳转与认证地址校验、门户发现、运营商域解析、监控状态回调；拆分 CLI；新增 `ProgramData` 状态、ACL、全局互斥量、SYSTEM 任务定义、自检和脱敏验收 ZIP；新增无 Logo 中文 Tkinter 向导。
+- Files: `uestc_autologin.py`、`autologinuestc_cli.py`、`autologinuestc_startup.py`、`autologinuestc_gui.py`、`tests/`。
+- Command: `py -3 -m py_compile ...`；`py -3 -m unittest discover -s tests -v`。
+- Result: 34/34 单元测试通过；原 15 项回归全部通过。新测试覆盖跨域拒绝、在线账号脱敏发现、离线域选择、机器 DPAPI、状态字段白名单、15/30 秒退避、互斥量、任务主体与设置、CLI JSON 和验收报告隐私字段。
+- Interpretation: 无特权实现层已形成；尚未构建安装器，也未创建或运行任何 AutoLoginUESTC 计划任务。GUI 仍需打包后截图检查。
+- Next: 补齐 PyInstaller、Inno Setup、CI、安全扫描、文档和无 Python 构建冒烟测试。
+
+### 2026-08-04 18:16 - 最终构建与发布复核 kickoff
+
+- Intent: 从现有未提交实现继续，生成与当前源码一致的 Windows x64 候选产物，并在提交前复核安全、隐私和发布范围。
+- Current judgment: 42 项测试和安全扫描此前已通过，但现有 ZIP 早于最后两处 GUI 与安全修正，必须重新干净构建；本机没有 Inno Setup，安装器交由固定版本的 GitHub Actions 构建和冒烟测试。
+- Planned action: 运行 `build/build_windows.ps1 -Clean`；检查 PE 清单、图标资源、CLI JSON 和 ZIP SHA-256；复跑测试与安全扫描；更新清单；同步脱敏源码交付副本；审查后提交和推送。
+- Safety boundary: 不读取或复制 `credentials.dpapi` 与日志；不创建计划任务；不调用登录或下线接口；不修改网卡、路由或代理；不重启。
+- Expected artifacts: 最新 `AutoLoginUESTC-v0.4.0-windows-x64.zip`、`SHA256SUMS.txt`、完整源码提交和通过 CI 生成的安装器候选。
+- Next: 运行本地干净 PyInstaller 构建。
+
+### 2026-08-04 18:25 - 本地最终候选构建通过
+
+- Intent: 验证最终源码可生成无 Logo、无需系统 Python 的 Windows 11 x64 `onedir` 候选包。
+- Action: 收紧计划任务状态校验，拒绝额外动作、额外触发器和网络前置条件；使 Draft Release 更新时指向最新 CI 提交；随后执行两次干净构建，第二次覆盖全部最终修正。
+- Files: `autologinuestc_startup.py`、`tests/test_startup.py`、`.github/workflows/windows.yml`、`labbook.md`。
+- Command: `py -3 -m py_compile ...`；`py -3 -m unittest discover -s tests -v`；`py -3 tools\security_scan.py`；`build\build_windows.ps1 -Clean`；PE 资源和 ZIP 结构检查；打包版 `discover`。
+- Result: 42/42 测试通过，安全扫描 0 项发现；GUI/CLI 均为 x64，分别使用 `requireAdministrator`/`asInvoker`，仅含版本和 manifest 资源，无图标资源；包内 0 个 `.py`、无凭据和日志；打包版只读发现确认 `aaa.uestc.edu.cn`、`ac_id=1`、`@dx-uestc/@dx`。规范第三方许可文本换行后再次干净构建，最终 ZIP SHA-256 为 `9d63178058fea2e2b57ddad588139177446e6a7db355f9f8bb23a35cb540d5a2`。
+- Limitation: 当前进程未提权，GUI 启动冒烟被本地脚本标记为 `skipped_non_elevated`；本机没有 Inno Setup，安装器编译、静默安装和卸载冒烟交给 GitHub Actions。未创建计划任务，未下线，未登录，未重启。
+- Interpretation: 本地源码和 ZIP 已达到提交条件；安装器是否可编译仍以 CI 为准，实体机无人值守恢复仍保持未验收。
+- Next: 更新源码 `MANIFEST.sha256`，同步脱敏交付副本，审查并提交推送。
+
 ## Key Figures
 
 无。

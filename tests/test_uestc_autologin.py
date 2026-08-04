@@ -156,8 +156,8 @@ def run_recovery_silently(*args, **kwargs):
 
 def test_config() -> app.AppConfig:
     return app.AppConfig(
-        gateway="http://10.253.0.235",
-        ac_id="3",
+        gateway="https://aaa.uestc.edu.cn",
+        ac_id="1",
         domain="@dx-uestc",
         request_timeout_seconds=6,
         check_interval_seconds=30,
@@ -381,6 +381,13 @@ class CredentialTests(unittest.TestCase):
             self.assertEqual(store.load(), ("student", "Dummy#123"))
             store.delete()
             self.assertFalse(store.path.exists())
+
+    def test_machine_scope_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = app.CredentialStore(Path(directory) / "credentials.dpapi")
+            store.save("student", "Dummy#123", "machine")
+            self.assertEqual(store.inspect(), {"configured": True, "scope": "machine"})
+            self.assertEqual(store.load(), ("student", "Dummy#123"))
 
 
 if __name__ == "__main__":

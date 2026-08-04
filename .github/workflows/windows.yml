@@ -1,0 +1,109 @@
+name: Windows release build
+
+on:
+  push:
+    branches:
+      - main
+      - codex/windows-local-enhancement
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Create or update the private v0.4.0 Draft Release
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13.1 x64
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.1"
+          architecture: x64
+          cache: pip
+
+      - name: Install pinned build dependency
+        run: python -m pip install --disable-pip-version-check -r requirements-build.txt
+
+      - name: Scan tracked files
+        run: python tools/security_scan.py
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build PyInstaller onedir bundle
+        shell: powershell
+        run: .\build\build_windows.ps1 -Clean
+
+      - name: Install pinned Inno Setup compiler
+        shell: powershell
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          $expected = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          $destination = Join-Path $env:RUNNER_TEMP 'InnoSetup-6.7.3'
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer
+          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Inno Setup hash mismatch: $actual" }
+          & $installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- "/DIR=$destination"
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          "ISCC_PATH=$destination\ISCC.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build installer
+        shell: powershell
+        run: .\build\build_installer.ps1 -IsccPath $env:ISCC_PATH
+
+      - name: Smoke-test silent install and uninstall
+        shell: powershell
+        run: |
+          $installer = Join-Path $PWD 'artifacts\AutoLoginUESTC-v0.4.0-windows-x64-setup.exe'
+          $installRoot = Join-Path $env:RUNNER_TEMP 'AutoLoginUESTC-smoke'
+          .\build\verify_installer.ps1 -InstallerPath $installer -InstallRoot $installRoot
+
+      - name: Upload exact release candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoLoginUESTC-v0.4.0-windows-x64
+          path: |
+            artifacts/AutoLoginUESTC-v0.4.0-windows-x64.zip
+            artifacts/AutoLoginUESTC-v0.4.0-windows-x64-setup.exe
+            artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download exact release candidates
+        uses: actions/download-artifact@v4
+        with:
+          name: AutoLoginUESTC-v0.4.0-windows-x64
+          path: release-assets
+
+      - name: Create or update Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.4.0 >/dev/null 2>&1; then
+            gh release upload v0.4.0 release-assets/* --clobber
+            gh release edit v0.4.0 --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.0"
+          else
+            gh release create v0.4.0 release-assets/* --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.0" --notes "Unsigned Windows 11 x64 acceptance candidate. Do not publish until both physical-PC acceptance gates pass."
+          fi

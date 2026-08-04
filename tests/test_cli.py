@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import autologinuestc_cli as cli  # noqa: E402
+import uestc_autologin as app  # noqa: E402
+
+
+def config() -> app.AppConfig:
+    return app.AppConfig(
+        gateway="https://aaa.uestc.edu.cn",
+        ac_id="1",
+        domain="@dx-uestc",
+        request_timeout_seconds=6,
+        check_interval_seconds=30,
+        retry_initial_seconds=15,
+        retry_max_seconds=300,
+        credential_file="credentials.dpapi",
+    )
+
+
+class FakeDiscoveryClient:
+    def __init__(self, _config):
+        pass
+
+    def discover(self):
+        return app.PortalDiscovery(
+            gateway="https://aaa.uestc.edu.cn",
+            auth_gateway="https://aaa.uestc.edu.cn",
+            ac_id="1",
+            domains=("@dx-uestc", "@dx"),
+            online=True,
+            username="202300000000@dx-uestc",
+            client_ip="218.194.1.2",
+        )
+
+
+class CliTests(unittest.TestCase):
+    def test_parser_contains_new_and_legacy_commands(self):
+        parser = cli.build_parser(Path("config.json"))
+        help_text = parser.format_help()
+        for command in (
+            "discover",
+            "status",
+            "doctor",
+            "setup",
+            "once",
+            "monitor",
+            "test-recovery",
+            "credentials",
+            "startup",
+            "acceptance-report",
+        ):
+            self.assertIn(command, help_text)
+
+    def test_discover_cli_json_is_sanitized(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config().save(path)
+            stdout = StringIO()
+            with patch.object(cli, "SrunClient", FakeDiscoveryClient):
+                with redirect_stdout(stdout):
+                    result = cli.main(["--config", str(path), "discover"])
+            self.assertEqual(result, 0)
+            payload = json.loads(stdout.getvalue())
+            serialized = json.dumps(payload)
+            self.assertEqual(payload["account"], "20********00@dx-uestc")
+            self.assertNotIn("202300000000@dx-uestc", serialized)
+            self.assertNotIn("218.194.1.2", serialized)
+
+    def test_startup_status_outputs_json_without_mutation(self):
+        stdout = StringIO()
+        with patch.object(cli, "task_status", return_value={"exists": False}):
+            with redirect_stdout(stdout):
+                result = cli.main(
+                    [
+                        "--config",
+                        r"C:\ProgramData\AutoLoginUESTC\config.json",
+                        "startup",
+                        "status",
+                    ]
+                )
+        self.assertEqual(result, 3)
+        payload = json.loads(stdout.getvalue())
+        self.assertFalse(payload["exists"])
+        self.assertEqual(payload["side_effects"], "none; read-only")
+
+    def test_compatibility_entrypoint_reports_v040(self):
+        completed = subprocess.run(
+            [sys.executable, str(PROJECT_ROOT / "uestc_autologin.py"), "--version"],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stdout.strip(), app.APP_VERSION)
+
+    def test_packaged_cli_refuses_password_prompt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config().save(path)
+            stderr = StringIO()
+            with patch.object(cli.sys, "frozen", True, create=True):
+                with redirect_stderr(stderr):
+                    result = cli.main(["--config", str(path), "setup"])
+            self.assertEqual(result, 2)
+            self.assertIn("elevated GUI", stderr.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

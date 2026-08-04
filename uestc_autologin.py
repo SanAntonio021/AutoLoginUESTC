@@ -7,10 +7,9 @@ credentials or login requests.
 
 from __future__ import annotations
 
-import argparse
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 import getpass
 import hashlib
 import hmac
@@ -19,6 +18,7 @@ import ipaddress
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+import math
 import os
 from pathlib import Path
 import platform
@@ -31,7 +31,7 @@ from typing import Any
 from urllib import error, parse, request
 
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 CUSTOM_BASE64_ALPHABET = (
     "LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA"
 )
@@ -41,6 +41,8 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
 )
+SUPPORTED_DOMAINS = ("@dx-uestc", "@dx")
+MAX_PORTAL_RESPONSE_BYTES = 1_048_576
 
 
 class AppError(RuntimeError):
@@ -70,19 +72,41 @@ class AppConfig:
     retry_max_seconds: float
     credential_file: str
 
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = path.with_suffix(path.suffix + ".tmp")
+        temp_path.write_text(
+            json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temp_path, path)
+
     @classmethod
     def load(cls, path: Path) -> "AppConfig":
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError as exc:
             raise ConfigError(f"Config file not found: {path}") from exc
+        except OSError as exc:
+            raise ConfigError("Config file could not be read") from exc
         except json.JSONDecodeError as exc:
             raise ConfigError(f"Invalid JSON in config: {exc}") from exc
 
         gateway = str(raw.get("gateway", "")).rstrip("/")
         parsed = parse.urlparse(gateway)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise ConfigError("gateway must be an absolute HTTP or HTTPS URL")
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ConfigError("gateway must be an absolute HTTPS URL")
+        if (
+            parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in {"", "/"}
+        ):
+            raise ConfigError("gateway must contain only an HTTPS origin")
 
         config = cls(
             gateway=gateway,
@@ -96,17 +120,56 @@ class AppConfig:
         )
         if not config.ac_id:
             raise ConfigError("ac_id cannot be empty")
-        if config.domain and not config.domain.startswith("@"):
-            raise ConfigError("domain must be empty or start with @")
+        if not re.fullmatch(r"[0-9]{1,8}", config.ac_id):
+            raise ConfigError("ac_id must contain 1 to 8 digits")
+        if config.domain and not re.fullmatch(r"@[A-Za-z0-9][A-Za-z0-9_-]{0,63}", config.domain):
+            raise ConfigError("domain contains unsupported characters")
+        numeric_values = (
+            config.request_timeout_seconds,
+            config.check_interval_seconds,
+            config.retry_initial_seconds,
+            config.retry_max_seconds,
+        )
+        if not all(math.isfinite(value) for value in numeric_values):
+            raise ConfigError("timing values must be finite numbers")
         if not 1 <= config.request_timeout_seconds <= 30:
             raise ConfigError("request_timeout_seconds must be between 1 and 30")
         if config.check_interval_seconds < 10:
             raise ConfigError("check_interval_seconds must be at least 10")
+        if config.check_interval_seconds > 3600:
+            raise ConfigError("check_interval_seconds must not exceed 3600")
         if not 1 <= config.retry_initial_seconds <= config.retry_max_seconds:
             raise ConfigError("retry interval values are inconsistent")
+        if config.retry_max_seconds > 3600:
+            raise ConfigError("retry_max_seconds must not exceed 3600")
         if Path(config.credential_file).name != config.credential_file:
             raise ConfigError("credential_file must be a filename, not a path")
         return config
+
+
+@dataclass(frozen=True)
+class PortalDiscovery:
+    gateway: str
+    auth_gateway: str
+    ac_id: str
+    domains: tuple[str, ...]
+    online: bool
+    username: str = ""
+    client_ip: str = ""
+
+    def public_result(self) -> dict[str, Any]:
+        parsed = parse.urlparse(self.auth_gateway)
+        return {
+            "ok": True,
+            "gateway": self.gateway,
+            "auth_host": parsed.hostname or "",
+            "ac_id": self.ac_id,
+            "domains": list(self.domains),
+            "online": self.online,
+            "account_detected": bool(self.username),
+            "account": mask_username(self.username) if self.username else "",
+            "client_ip_present": bool(self.client_ip),
+        }
 
 
 _PORTAL_PAGE_RE = re.compile(r"\bpage\s*:\s*['\"]([a-z0-9_-]+)['\"]", re.IGNORECASE)
@@ -116,6 +179,78 @@ _PORTAL_REFRESH_RE = re.compile(
     r"content\s*=\s*['\"]([^'\"]+)['\"]",
     re.IGNORECASE,
 )
+_PORTAL_DOMAIN_RE = re.compile(
+    r"(?:value\s*=\s*['\"]|['\"])(@[a-z0-9][a-z0-9_-]{0,63})(?:['\"])",
+    re.IGNORECASE,
+)
+
+
+def _url_origin(value: str) -> tuple[str, str, int]:
+    parsed = parse.urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise PortalError("Portal address is not an absolute HTTP or HTTPS URL")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise PortalError("Portal address contains an invalid port") from exc
+    return (
+        parsed.scheme.lower(),
+        parsed.hostname.rstrip(".").lower(),
+        port or (443 if parsed.scheme.lower() == "https" else 80),
+    )
+
+
+def require_same_origin(base_url: str, candidate_url: str) -> str:
+    candidate = parse.urljoin(base_url, candidate_url)
+    if _url_origin(candidate) != _url_origin(base_url):
+        raise PortalError("Portal attempted a cross-origin redirect or authentication address")
+    return candidate
+
+
+class SameOriginRedirectHandler(request.HTTPRedirectHandler):
+    """Reject cross-origin redirects before urllib sends the next request."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        safe_url = require_same_origin(req.full_url, newurl)
+        return super().redirect_request(req, fp, code, msg, headers, safe_url)
+
+
+def _config_value(text: str, *names: str) -> str:
+    for name in names:
+        pattern = re.compile(
+            rf"(?:['\"]?{re.escape(name)}['\"]?)\s*:\s*(['\"])(.*?)\1",
+            re.IGNORECASE | re.DOTALL,
+        )
+        match = pattern.search(text)
+        if match:
+            return html.unescape(match.group(2).strip())
+    return ""
+
+
+def _portal_domains(text: str) -> tuple[str, ...]:
+    found: list[str] = []
+    for match in _PORTAL_DOMAIN_RE.finditer(text):
+        domain = match.group(1).lower()
+        if domain not in found:
+            found.append(domain)
+    for domain in SUPPORTED_DOMAINS:
+        if domain not in found:
+            found.append(domain)
+    return tuple(found)
+
+
+def _portal_auth_gateway(base_url: str, text: str) -> str:
+    auth_value = _config_value(text, "AuthIP", "auth_ip")
+    base = parse.urlparse(base_url)
+    if not auth_value:
+        candidate = f"{base.scheme}://{base.netloc}"
+    elif auth_value.startswith(("http://", "https://", "//")):
+        candidate = parse.urljoin(base_url, auth_value)
+    else:
+        candidate = f"{base.scheme}://{auth_value.strip('/')}"
+    safe_url = require_same_origin(base_url, candidate)
+    parsed = parse.urlparse(safe_url)
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def _valid_ip(value: Any) -> str:
@@ -143,12 +278,7 @@ def _portal_refresh_url(text: str, base_url: str) -> str:
             break
     if not target:
         return ""
-    candidate = parse.urljoin(base_url, target)
-    base = parse.urlparse(base_url)
-    parsed = parse.urlparse(candidate)
-    if parsed.scheme not in {"http", "https"} or parsed.hostname != base.hostname:
-        return ""
-    return candidate
+    return require_same_origin(base_url, target)
 
 
 def _portal_page_result(
@@ -389,24 +519,28 @@ def build_login_parameters(
 class SrunClient:
     def __init__(self, config: AppConfig, opener: Any | None = None):
         self.config = config
-        self.opener = opener or request.build_opener(request.ProxyHandler({}))
+        self.opener = opener or request.build_opener(
+            request.ProxyHandler({}), SameOriginRedirectHandler()
+        )
 
     @staticmethod
     def _callback() -> str:
         return f"local_{int(time.time() * 1000)}_{secrets.randbelow(1_000_000):06d}"
 
     def _request_text(self, url: str) -> tuple[str, str]:
+        url = require_same_origin(self.config.gateway, url)
         req = request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with self.opener.open(req, timeout=self.config.request_timeout_seconds) as response:
-                raw = response.read(1_048_577)
+                raw = response.read(MAX_PORTAL_RESPONSE_BYTES + 1)
                 response_url = str(getattr(response, "geturl", lambda: url)() or url)
         except error.HTTPError as exc:
             raise PortalError(f"Portal HTTP error: {exc.code}") from exc
         except (error.URLError, TimeoutError, OSError) as exc:
             raise PortalError(f"Portal request failed: {type(exc).__name__}") from exc
-        if len(raw) > 1_048_576:
+        if len(raw) > MAX_PORTAL_RESPONSE_BYTES:
             raise PortalError("Portal response exceeded size limit")
+        response_url = require_same_origin(url, response_url)
         return raw.decode("utf-8", errors="replace"), response_url
 
     def _request_json(
@@ -423,6 +557,48 @@ class SrunClient:
             text, follow_url = self._request_text(portal_url)
             payload = parse_jsonp(text, follow_url)
         return payload
+
+    def discover(self) -> PortalDiscovery:
+        """Read portal metadata without sending credentials or login requests."""
+        root_url = self.config.gateway.rstrip("/") + "/"
+        text, response_url = self._request_text(root_url)
+        refresh_url = _portal_refresh_url(text, response_url)
+        if refresh_url:
+            text, response_url = self._request_text(refresh_url)
+
+        auth_gateway = _portal_auth_gateway(response_url, text)
+        ac_id = _config_value(text, "acid", "ac_id") or self.config.ac_id
+        if not re.fullmatch(r"[0-9]{1,8}", ac_id):
+            raise PortalError("Portal returned an invalid ac_id")
+
+        status: dict[str, Any]
+        try:
+            status = self.status()
+        except PortalError:
+            status = parse_portal_html(text, response_url) or {
+                "error": "not_online_error"
+            }
+        client_ip = status_client_ip(status) or _valid_ip(
+            _config_value(text, "ip", "client_ip")
+        )
+        username = derive_username_from_status(status, self.config.domain)
+        discovery = PortalDiscovery(
+            gateway=f"{parse.urlparse(response_url).scheme}://{parse.urlparse(response_url).netloc}",
+            auth_gateway=auth_gateway,
+            ac_id=ac_id,
+            domains=_portal_domains(text),
+            online=status_is_online(status),
+            username=username,
+            client_ip=client_ip,
+        )
+        self.config = replace(
+            self.config,
+            gateway=discovery.auth_gateway,
+            ac_id=discovery.ac_id,
+            domain=(discovery.username.partition("@")[2] and "@" + discovery.username.partition("@")[2])
+            or self.config.domain,
+        )
+        return discovery
 
     def normalize_username(self, username: str) -> str:
         value = username.strip()
@@ -617,6 +793,8 @@ class CredentialStore:
             raise CredentialError("Credential scope must be user or machine")
         if not username.strip() or not password:
             raise CredentialError("Username and password cannot be empty")
+        if len(username) > 512 or len(password) > 4096:
+            raise CredentialError("Credential fields exceed the supported size")
         plaintext = json.dumps(
             {"version": 1, "username": username.strip(), "password": password},
             ensure_ascii=False,
@@ -624,15 +802,31 @@ class CredentialStore:
         ).encode("utf-8")
         protected = _dpapi(plaintext, protect=True, local_machine=scope == "machine")
         content = CREDENTIAL_MAGIC + (b"M" if scope == "machine" else b"U") + protected
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         temp_path = self.path.with_suffix(self.path.suffix + ".tmp")
-        temp_path.write_bytes(content)
-        os.replace(temp_path, self.path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path.write_bytes(content)
+            os.replace(temp_path, self.path)
+        except OSError as exc:
+            raise CredentialError("Credential file could not be written") from exc
+        finally:
+            if temp_path.exists():
+                temp_path.unlink()
+
+    def _read_content(self) -> bytes:
+        try:
+            if not self.path.exists():
+                return b""
+            if self.path.stat().st_size > 1_048_576:
+                raise CredentialError("Credential file exceeds the size limit")
+            return self.path.read_bytes()
+        except OSError as exc:
+            raise CredentialError("Credential file could not be read") from exc
 
     def inspect(self) -> dict[str, Any]:
-        if not self.path.exists():
+        content = self._read_content()
+        if not content:
             return {"configured": False, "scope": ""}
-        content = self.path.read_bytes()
         if len(content) < 6 or not content.startswith(CREDENTIAL_MAGIC):
             raise CredentialError("Credential file format is invalid")
         scope = {b"U": "user", b"M": "machine"}.get(content[4:5])
@@ -641,10 +835,13 @@ class CredentialStore:
         return {"configured": True, "scope": scope}
 
     def load(self) -> tuple[str, str]:
-        metadata = self.inspect()
-        if not metadata["configured"]:
+        content = self._read_content()
+        if not content:
             raise CredentialError("Credentials are not configured")
-        content = self.path.read_bytes()
+        if len(content) < 6 or not content.startswith(CREDENTIAL_MAGIC):
+            raise CredentialError("Credential file format is invalid")
+        if content[4:5] not in {b"U", b"M"}:
+            raise CredentialError("Credential scope marker is invalid")
         plaintext = _dpapi(content[5:], protect=False)
         try:
             payload = json.loads(plaintext.decode("utf-8"))
@@ -652,13 +849,18 @@ class CredentialStore:
             raise CredentialError("Decrypted credential data is invalid") from exc
         username = payload.get("username")
         password = payload.get("password")
+        if payload.get("version") != 1:
+            raise CredentialError("Credential version is unsupported")
         if not isinstance(username, str) or not isinstance(password, str):
             raise CredentialError("Credential fields are invalid")
         return username, password
 
     def delete(self) -> None:
-        if self.path.exists():
-            self.path.unlink()
+        try:
+            if self.path.exists():
+                self.path.unlink()
+        except OSError as exc:
+            raise CredentialError("Credential file could not be deleted") from exc
 
 
 def configure_logging(root: Path, verbose: bool) -> logging.Logger:
@@ -806,35 +1008,75 @@ def run_monitor(
     client: SrunClient,
     store: CredentialStore,
     logger: logging.Logger,
+    state_callback: Any | None = None,
+    sleep_fn: Any = time.sleep,
+    max_cycles: int | None = None,
 ) -> int:
     retry = client.config.retry_initial_seconds
     last_client_ip = ""
-    logger.info("Monitor started; gateway=%s", client.config.gateway)
+    cycle_count = 0
+    logger.info("Monitor started")
+    if state_callback:
+        state_callback(online=False, last_action="monitor_started", last_error="")
     while True:
+        cycle_count += 1
         try:
             status = client.status()
             if status_is_online(status):
                 last_client_ip = status_client_ip(status) or last_client_ip
                 retry = client.config.retry_initial_seconds
-                time.sleep(client.config.check_interval_seconds)
+                if state_callback:
+                    state_callback(online=True, last_action="online", last_error="")
+                if max_cycles is not None and cycle_count >= max_cycles:
+                    return 0
+                sleep_fn(client.config.check_interval_seconds)
                 continue
             username, password = store.load()
             logger.warning("Portal reports offline; attempting login")
+            if state_callback:
+                state_callback(
+                    online=False, last_action="login_attempt", last_error=""
+                )
             result = client.login(
                 username,
                 password,
                 client_ip=status_client_ip(status) or last_client_ip,
             )
             if result["ok"]:
-                logger.info("Login accepted; client_ip=%s", result["client_ip"])
+                logger.info("Login accepted")
+                if state_callback:
+                    state_callback(
+                        online=True, last_action="login_accepted", last_error=""
+                    )
                 retry = client.config.retry_initial_seconds
-                time.sleep(5)
+                if max_cycles is not None and cycle_count >= max_cycles:
+                    return 0
+                sleep_fn(5)
                 continue
             logger.error("Login rejected; error=%s", result["error"])
+            if state_callback:
+                state_callback(
+                    online=False,
+                    last_action="login_rejected",
+                    last_error="login_rejected",
+                )
         except (PortalError, CredentialError) as exc:
             logger.error("Monitor cycle failed: %s", exc)
+            if state_callback:
+                error_code = (
+                    "credentials_unavailable"
+                    if isinstance(exc, CredentialError)
+                    else "portal_unavailable"
+                )
+                state_callback(
+                    online=False,
+                    last_action="cycle_failed",
+                    last_error=error_code,
+                )
+        if max_cycles is not None and cycle_count >= max_cycles:
+            return 0
         logger.info("Retrying in %.0f seconds", retry)
-        time.sleep(retry)
+        sleep_fn(retry)
         retry = min(retry * 2, client.config.retry_max_seconds)
 
 
@@ -985,103 +1227,11 @@ def run_recovery_test(
     return 4
 
 
-def build_parser(default_config: Path) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default=str(default_config), help="Config JSON path")
-    parser.add_argument("--version", action="version", version=APP_VERSION)
-    subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("status", help="Read sanitized portal status; no login")
-    subparsers.add_parser("doctor", help="Read-only compatibility checks")
-    setup = subparsers.add_parser(
-        "setup", help="Detect account and store DPAPI credentials; no login"
-    )
-    setup.add_argument("--scope", choices=("user", "machine"), default="user")
-    subparsers.add_parser("once", help="Login only when portal reports offline")
-    monitor = subparsers.add_parser("monitor", help="Run continuous online monitor")
-    monitor.add_argument("--verbose", action="store_true")
-    recovery_test = subparsers.add_parser(
-        "test-recovery",
-        help="Run a bounded, user-confirmed re-login test; never logs out",
-    )
-    recovery_test.add_argument("--timeout", type=int, default=180)
-    recovery_test.add_argument("--poll-seconds", type=int, default=10)
-
-    credentials = subparsers.add_parser("credentials", help="Manage DPAPI credential file")
-    credential_commands = credentials.add_subparsers(dest="credential_command", required=True)
-    set_credentials = credential_commands.add_parser("set", help="Prompt and encrypt credentials")
-    set_credentials.add_argument("--scope", choices=("user", "machine"), default="user")
-    credential_commands.add_parser("check", help="Show presence and DPAPI scope")
-    delete_credentials = credential_commands.add_parser("delete", help="Delete encrypted credentials")
-    delete_credentials.add_argument("--yes", action="store_true")
-    return parser
-
-
 def main(argv: list[str] | None = None) -> int:
-    app_root = Path(__file__).resolve().parent
-    parser = build_parser(app_root / "config.json")
-    args = parser.parse_args(argv)
-    try:
-        config_path = Path(args.config).expanduser().resolve()
-        config = AppConfig.load(config_path)
-        store = CredentialStore(config_path.parent / config.credential_file)
-        client = SrunClient(config)
+    """Compatibility entrypoint retained for existing scripts and users."""
+    from autologinuestc_cli import main as cli_main
 
-        if args.command == "status":
-            result = sanitize_status(client.status(), config.gateway)
-            result["action"] = "none; read-only"
-            print_json(result)
-            return 0
-        if args.command == "doctor":
-            return run_doctor(client, store)
-        if args.command == "setup":
-            return run_setup(client, store, args.scope)
-        if args.command == "once":
-            return run_once(client, store)
-        if args.command == "monitor":
-            logger = configure_logging(config_path.parent, args.verbose)
-            return run_monitor(client, store, logger)
-        if args.command == "test-recovery":
-            logger = configure_logging(config_path.parent, verbose=True)
-            return run_recovery_test(
-                client,
-                store,
-                logger,
-                timeout_seconds=args.timeout,
-                poll_seconds=args.poll_seconds,
-            )
-        if args.command == "credentials":
-            if args.credential_command == "check":
-                print_json(store.inspect())
-                return 0
-            if args.credential_command == "set":
-                username = input("UESTC username: ").strip()
-                password = getpass.getpass("UESTC password: ")
-                confirmation = getpass.getpass("Confirm password: ")
-                if password != confirmation:
-                    raise CredentialError("Password confirmation does not match")
-                full_username = client.normalize_username(username)
-                store.save(full_username, password, args.scope)
-                print_json(
-                    {
-                        "configured": True,
-                        "scope": args.scope,
-                        "account": mask_username(full_username),
-                    }
-                )
-                return 0
-            if args.credential_command == "delete":
-                if not args.yes:
-                    raise CredentialError("Use --yes to delete the encrypted credential file")
-                store.delete()
-                print_json({"configured": False})
-                return 0
-    except KeyboardInterrupt:
-        print("Stopped.", file=sys.stderr)
-        return 130
-    except AppError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    return 2
+    return cli_main(argv)
 
 
 if __name__ == "__main__":
