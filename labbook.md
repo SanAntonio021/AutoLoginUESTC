@@ -255,6 +255,15 @@
 - Interpretation: 幂等卸载必须把“任务不存在”定义为成功，同时不能掩盖任务存在时的注销失败；全局严格查询、对象过滤和显式成功退出满足两者。
 - Next: 本地复核生成脚本和单元测试，更新清单后推送。
 
+### 2026-08-04 20:08 - 为 Draft Release 固定仓库上下文
+
+- Intent: 修复首个手动 Draft Release run 在发布候选已构建后无法创建 Release 的问题。
+- Action: 检查 run `30907083739`、job `91985248004` 的失败日志；为发布步骤设置 `GH_REPO=${{ github.repository }}`，并增加回归断言。
+- Files: `.github/workflows/windows.yml`、`tests/test_cli.py`、`labbook.md`。
+- Result: 失败 run 的 `test-and-build` 已通过 47/47 测试、PyInstaller、Inno Setup、静默安装/卸载和 artifact 上传；发布步骤唯一错误为 `failed to run git: fatal: not a git repository`。修复后本地 48/48 单元测试通过，安全扫描 0 项发现。
+- Interpretation: `draft-release` job 不执行 checkout，`gh release` 无法从工作目录推断仓库；显式 `GH_REPO` 提供稳定上下文，无需下载源码或扩大权限。
+- Next: 本地复核、更新清单并推送；两条 CI 通过后重新手动生成不可见 Draft Release，并核对同一 run 的 SHA-256。
+
 ## Key Figures
 
 无。

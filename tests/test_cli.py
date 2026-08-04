@@ -140,6 +140,13 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("& $installer @arguments", workflow)
         self.assertIn("Test-Path -LiteralPath $isccPath -PathType Leaf", workflow)
 
+    def test_draft_release_sets_explicit_repository_context(self):
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "windows.yml").read_text(
+            encoding="utf-8"
+        )
+        release_job = workflow.split("  draft-release:", maxsplit=1)[1]
+        self.assertIn("GH_REPO: ${{ github.repository }}", release_job)
+
     def test_installer_build_checks_the_compiler_engine_banner(self):
         script = (PROJECT_ROOT / "build" / "build_installer.ps1").read_text(
             encoding="utf-8"

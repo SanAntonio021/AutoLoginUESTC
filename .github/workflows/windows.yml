@@ -118,6 +118,7 @@ jobs:
       - name: Create or update Draft Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if gh release view v0.4.0 >/dev/null 2>&1; then
             gh release upload v0.4.0 release-assets/* --clobber
