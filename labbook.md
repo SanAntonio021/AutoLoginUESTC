@@ -237,6 +237,15 @@
 - Interpretation: 下一轮错误文本将区分管理员身份、计划任务操作和受保护目录校验，之后才能做最小修复。
 - Next: 本地复核、更新清单并推送诊断修复。
 
+### 2026-08-04 19:43 - 将空任务文件夹删除改为尽力执行
+
+- Intent: 修复安装后清理 CLI 报告的 `Windows PowerShell task operation was rejected`。
+- Action: 结合 Push run `30905612578` 和冒烟脚本前置检查，确认任务查询成功且 `Monitor` 不存在；将任务移除脚本中的 Task Scheduler COM 创建、连接、根目录获取和空文件夹删除整体放入 `try/catch`，保留任务停止与注销的严格失败行为。
+- Files: `autologinuestc_startup.py`、`tests/test_startup.py`、`labbook.md`。
+- Result: 故障发生在无任务的新安装环境；空任务文件夹属于非功能性清理，COM 不可用不应让卸载失败。实际任务若存在，`Unregister-ScheduledTask` 仍使用严格错误处理。
+- Interpretation: 卸载成功标准是 `Monitor` 任务、程序和机器数据不存在；Task Scheduler 中不存在或无法访问的空文件夹不是残留任务。
+- Next: 本地测试、更新清单并推送，重新验证直接清理和静默卸载。
+
 ## Key Figures
 
 无。

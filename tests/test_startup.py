@@ -189,7 +189,9 @@ class TaskTests(unittest.TestCase):
             self.assertIn(value, script)
         self.assertNotIn("NetworkId", script)
         self.assertNotIn("S4U", script)
-        self.assertIn("DeleteFolder('AutoLoginUESTC'", startup.build_task_remove_script())
+        remove_script = startup.build_task_remove_script()
+        self.assertIn("DeleteFolder('AutoLoginUESTC'", remove_script)
+        self.assertIn("try {\n    $scheduler = New-Object", remove_script)
 
     def test_task_status_validation_accepts_only_exact_contract(self):
         result = startup.validate_task_status(

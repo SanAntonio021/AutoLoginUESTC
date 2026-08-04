@@ -471,10 +471,12 @@ if ($null -ne $task) {{
 }}
 $remaining = @(Get-ScheduledTask -TaskPath {_ps_quote(TASK_PATH)} -ErrorAction SilentlyContinue)
 if ($remaining.Count -eq 0) {{
-  $scheduler = New-Object -ComObject 'Schedule.Service'
-  $scheduler.Connect()
-  $rootFolder = $scheduler.GetFolder('\\')
-  try {{ $rootFolder.DeleteFolder('AutoLoginUESTC', 0) }} catch {{ }}
+  try {{
+    $scheduler = New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    $rootFolder = $scheduler.GetFolder('\\')
+    $rootFolder.DeleteFolder('AutoLoginUESTC', 0)
+  }} catch {{ }}
 }}
 """.strip()
 
