@@ -165,6 +165,15 @@
 - Interpretation: 本地源码和 ZIP 已达到提交条件；安装器是否可编译仍以 CI 为准，实体机无人值守恢复仍保持未验收。
 - Next: 更新源码 `MANIFEST.sha256`，同步脱敏交付副本，审查并提交推送。
 
+### 2026-08-04 18:39 - 修复首次 GitHub Actions 配置失败
+
+- Intent: 定位分支推送和 Draft PR 两次相同的 Actions 失败。
+- Action: 使用 PR 检查日志核对失败步骤；为 `actions/setup-python` 的 pip 缓存显式指定 `requirements-build.txt`。
+- Files: `.github/workflows/windows.yml`、`labbook.md`。
+- Result: 两次运行均在 `Set up Python 3.13.1 x64` 结束时报告 `No file ... matched to [**/requirements.txt or **/pyproject.toml]`，后续测试和构建均未开始；根因是缓存键未指向项目的自定义依赖文件，不是代码、测试或 Inno Setup 失败。
+- Interpretation: 修复范围只涉及 CI 缓存输入；本地构建候选无需变化。下一次运行才会首次验证云端 PyInstaller 和 Inno Setup 链路。
+- Next: 更新源码清单和交付副本，提交修复并监控新运行。
+
 ## Key Figures
 
 无。
