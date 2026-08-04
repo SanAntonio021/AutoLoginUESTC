@@ -96,6 +96,16 @@
 - Interpretation: 第一次测试未验证密码，也未证明自动重登录失败；根因是 HTML 登录页被旧解析器当作 malformed JSONP。现已识别 `CONFIG.page=account`、`CONFIG.page=success` 和 `/srun_portal_pc` 重定向页。
 - Next: 用更新后的代码重新执行一次受控测试；成功条件仍为 `phase=online_confirmed` 且 `ok=true`。
 
+### 2026-08-04 11:21 - 受控测试发现 challenge 地址缺失
+
+- Intent: 验证修正后的离线识别是否能继续完成 SRun 登录。
+- Action: 用户授权后执行第二轮有界测试并手动注销。程序已检测到离线并只发送一次登录请求。
+- Result: 登录在 challenge 阶段返回拒绝；终端结果为 `login_error`，未重复请求。只读 `status` 随后恢复在线。
+- Interpretation: 认证页面返回的 `CONFIG.ip` 是 challenge 必需参数；旧代码在离线 HTML/重定向页中丢失该地址。上游 `LoginManager` 和当前 `Portal.js` 都显式使用登录页 IP。
+- Fix: 解析登录页 `CONFIG.ip`；跟随同源 meta refresh 到 `/srun_portal_pc`；recovery 优先使用基线在线地址；无页面地址时按网关路由探测本地地址；新增测试覆盖上述路径。
+- Validation: 15/15 单元测试通过；真实重登录仍未通过，状态继续保持 `UNTESTED`。
+- Next: 推送修复后再做一次用户在场的有界测试；成功条件仍为 `phase=online_confirmed` 且 `ok=true`。
+
 ## Key Figures
 
 无。

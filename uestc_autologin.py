@@ -14,6 +14,8 @@ from dataclasses import dataclass
 import getpass
 import hashlib
 import hmac
+import html
+import ipaddress
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -22,6 +24,7 @@ from pathlib import Path
 import platform
 import re
 import secrets
+import socket
 import sys
 import time
 from typing import Any
@@ -107,40 +110,113 @@ class AppConfig:
 
 
 _PORTAL_PAGE_RE = re.compile(r"\bpage\s*:\s*['\"]([a-z0-9_-]+)['\"]", re.IGNORECASE)
+_PORTAL_IP_RE = re.compile(r"\bip\s*:\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
+_PORTAL_REFRESH_RE = re.compile(
+    r"<meta\b[^>]*http-equiv\s*=\s*['\"]?refresh['\"]?[^>]*"
+    r"content\s*=\s*['\"]([^'\"]+)['\"]",
+    re.IGNORECASE,
+)
 
 
-def parse_portal_html(text: str) -> dict[str, Any] | None:
+def _valid_ip(value: Any) -> str:
+    candidate = str(value or "").strip()
+    if not candidate:
+        return ""
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return ""
+    return candidate
+
+
+def _portal_refresh_url(text: str, base_url: str) -> str:
+    if not base_url:
+        return ""
+    match = _PORTAL_REFRESH_RE.search(text)
+    if not match:
+        return ""
+    content = html.unescape(match.group(1))
+    target = ""
+    for part in content.split(";", 1)[1:]:
+        if part.strip().lower().startswith("url="):
+            target = part.split("=", 1)[1].strip().strip("'\"")
+            break
+    if not target:
+        return ""
+    candidate = parse.urljoin(base_url, target)
+    base = parse.urlparse(base_url)
+    parsed = parse.urlparse(candidate)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname != base.hostname:
+        return ""
+    return candidate
+
+
+def _portal_page_result(
+    text: str, error_name: str, page: str, base_url: str = ""
+) -> dict[str, Any]:
+    result: dict[str, Any] = {"error": error_name, "portal_page": page}
+    ip_match = _PORTAL_IP_RE.search(text)
+    if ip_match:
+        client_ip = _valid_ip(ip_match.group(1))
+        if client_ip:
+            result["client_ip"] = client_ip
+    portal_url = _portal_refresh_url(text, base_url)
+    if portal_url:
+        result["portal_url"] = portal_url
+    return result
+
+
+def parse_portal_html(text: str, base_url: str = "") -> dict[str, Any] | None:
     """Classify the known UESTC portal pages returned after redirects."""
     lowered = text.lower()
     if "<html" not in lowered and "<!doctype" not in lowered:
         return None
     if "srun_portal_pc" in lowered:
-        return {"error": "not_online_error", "portal_page": "login"}
+        return _portal_page_result(text, "not_online_error", "login", base_url)
 
     page_match = _PORTAL_PAGE_RE.search(text)
     if page_match:
         page = page_match.group(1).lower()
         if page == "success":
-            return {"error": "ok", "portal_page": page}
+            return _portal_page_result(text, "ok", page, base_url)
         if page in {"account", "login"}:
-            return {"error": "not_online_error", "portal_page": page}
+            return _portal_page_result(text, "not_online_error", page, base_url)
 
     if 'id="username"' in lowered and 'id="password"' in lowered:
-        return {"error": "not_online_error", "portal_page": "login"}
+        return _portal_page_result(text, "not_online_error", "login", base_url)
     return None
 
 
-def parse_jsonp(text: str) -> dict[str, Any]:
+def detect_local_ip(gateway: str) -> str:
+    """Resolve the local address selected for the configured gateway route."""
+    parsed = parse.urlparse(gateway)
+    if not parsed.hostname:
+        return ""
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((parsed.hostname, port))
+            return _valid_ip(sock.getsockname()[0])
+    except (OSError, ValueError):
+        return ""
+
+
+def parse_jsonp(text: str, base_url: str = "") -> dict[str, Any]:
     value = text.strip()
     if not value:
         raise PortalError("Portal returned an empty response")
+    if value.startswith("<"):
+        portal_page = parse_portal_html(value, base_url)
+        if portal_page is not None:
+            return portal_page
+        raise PortalError("Portal returned malformed JSONP")
     if value.startswith("{"):
         payload = value
     else:
         left = value.find("(")
         right = value.rfind(")")
         if left < 1 or right <= left:
-            portal_page = parse_portal_html(value)
+            portal_page = parse_portal_html(value, base_url)
             if portal_page is not None:
                 return portal_page
             raise PortalError("Portal returned malformed JSONP")
@@ -319,19 +395,34 @@ class SrunClient:
     def _callback() -> str:
         return f"local_{int(time.time() * 1000)}_{secrets.randbelow(1_000_000):06d}"
 
-    def _request_json(self, endpoint: str, params: dict[str, str]) -> dict[str, Any]:
-        url = f"{self.config.gateway}{endpoint}?{parse.urlencode(params)}"
+    def _request_text(self, url: str) -> tuple[str, str]:
         req = request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with self.opener.open(req, timeout=self.config.request_timeout_seconds) as response:
                 raw = response.read(1_048_577)
+                response_url = str(getattr(response, "geturl", lambda: url)() or url)
         except error.HTTPError as exc:
             raise PortalError(f"Portal HTTP error: {exc.code}") from exc
         except (error.URLError, TimeoutError, OSError) as exc:
             raise PortalError(f"Portal request failed: {type(exc).__name__}") from exc
         if len(raw) > 1_048_576:
             raise PortalError("Portal response exceeded size limit")
-        return parse_jsonp(raw.decode("utf-8", errors="replace"))
+        return raw.decode("utf-8", errors="replace"), response_url
+
+    def _request_json(
+        self,
+        endpoint: str,
+        params: dict[str, str],
+        follow_portal_page: bool = False,
+    ) -> dict[str, Any]:
+        url = f"{self.config.gateway}{endpoint}?{parse.urlencode(params)}"
+        text, response_url = self._request_text(url)
+        payload = parse_jsonp(text, response_url)
+        portal_url = str(payload.get("portal_url", ""))
+        if follow_portal_page and portal_url:
+            text, follow_url = self._request_text(portal_url)
+            payload = parse_jsonp(text, follow_url)
+        return payload
 
     def normalize_username(self, username: str) -> str:
         value = username.strip()
@@ -343,7 +434,7 @@ class SrunClient:
 
     def status(self) -> dict[str, Any]:
         return self._request_json(
-            "/cgi-bin/rad_user_info", {"callback": self._callback()}
+            "/cgi-bin/rad_user_info", {"callback": self._callback()}, True
         )
 
     def challenge(self, username: str, client_ip: str = "") -> dict[str, Any]:
@@ -361,9 +452,12 @@ class SrunClient:
             raise PortalError("Challenge response did not include client IP")
         return payload
 
-    def login(self, username: str, password: str) -> dict[str, Any]:
+    def login(
+        self, username: str, password: str, client_ip: str = ""
+    ) -> dict[str, Any]:
         full_username = self.normalize_username(username)
-        challenge = self.challenge(full_username)
+        challenge_ip = _valid_ip(client_ip) or detect_local_ip(self.config.gateway)
+        challenge = self.challenge(full_username, challenge_ip)
         client_ip = str(challenge.get("client_ip") or challenge.get("online_ip"))
         token = str(challenge["challenge"])
         params = build_login_parameters(
@@ -391,6 +485,10 @@ class SrunClient:
 
 def status_is_online(payload: dict[str, Any]) -> bool:
     return payload.get("error") == "ok"
+
+
+def status_client_ip(payload: dict[str, Any]) -> str:
+    return _valid_ip(payload.get("online_ip") or payload.get("client_ip"))
 
 
 def derive_username_from_status(
@@ -428,7 +526,7 @@ def sanitize_status(payload: dict[str, Any], gateway: str) -> dict[str, Any]:
         "online": online,
         "gateway": gateway,
         "portal_error": str(payload.get("error", "unknown")),
-        "client_ip": str(payload.get("online_ip") or payload.get("client_ip") or ""),
+        "client_ip": status_client_ip(payload),
         "product": str(payload.get("products_name") or ""),
         "billing": str(payload.get("billing_name") or ""),
         "online_devices": str(payload.get("online_device_total") or ""),
@@ -699,7 +797,7 @@ def run_once(client: SrunClient, store: CredentialStore) -> int:
         print_json(result)
         return 0
     username, password = store.load()
-    result = client.login(username, password)
+    result = client.login(username, password, client_ip=status_client_ip(status))
     print_json(result)
     return 0 if result["ok"] else 3
 
@@ -710,17 +808,23 @@ def run_monitor(
     logger: logging.Logger,
 ) -> int:
     retry = client.config.retry_initial_seconds
+    last_client_ip = ""
     logger.info("Monitor started; gateway=%s", client.config.gateway)
     while True:
         try:
             status = client.status()
             if status_is_online(status):
+                last_client_ip = status_client_ip(status) or last_client_ip
                 retry = client.config.retry_initial_seconds
                 time.sleep(client.config.check_interval_seconds)
                 continue
             username, password = store.load()
             logger.warning("Portal reports offline; attempting login")
-            result = client.login(username, password)
+            result = client.login(
+                username,
+                password,
+                client_ip=status_client_ip(status) or last_client_ip,
+            )
             if result["ok"]:
                 logger.info("Login accepted; client_ip=%s", result["client_ip"])
                 retry = client.config.retry_initial_seconds
@@ -814,7 +918,11 @@ def run_recovery_test(
             print("Portal reports offline. Sending the one armed login request.")
             login_attempted = True
             try:
-                result = client.login(username, password)
+                result = client.login(
+                    username,
+                    password,
+                    client_ip=status_client_ip(status) or status_client_ip(baseline),
+                )
             except (PortalError, CredentialError) as exc:
                 logger.error("Recovery login failed: %s", exc)
                 print_json(

@@ -34,7 +34,8 @@ py -3 .\uestc_autologin.py test-recovery --timeout 180 --poll-seconds 10
 
 当前 UESTC 门户在线时通常返回 `rad_user_info` JSONP；注销后可能把同一请求重定向到
 登录页 HTML（`CONFIG.page=account` 或 `/srun_portal_pc`）。程序会把这些已识别页面判定为
-离线，再进入一次登录请求；未知 HTML 仍只记录 Warning 并继续等待。
+离线，再进入一次登录请求。登录页中的 `CONFIG.ip` 会用于 challenge；若页面未提供，程序
+按到网关的本地路由探测地址。未知 HTML 仍只记录 Warning 并继续等待。
 
 聊天连接暂时中断不影响测试。测试过程和结果写入 `logs/autologin.log`，终端最后输出
 JSON 结果。成功条件是 `phase=online_confirmed` 且 `ok=true`。

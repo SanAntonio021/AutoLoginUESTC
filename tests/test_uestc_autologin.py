@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib import parse
 
 
@@ -18,8 +19,9 @@ import uestc_autologin as app  # noqa: E402
 
 
 class FakeResponse:
-    def __init__(self, payload: bytes):
+    def __init__(self, payload: bytes, url: str = ""):
         self.payload = payload
+        self.url = url
 
     def __enter__(self):
         return self
@@ -29,6 +31,9 @@ class FakeResponse:
 
     def read(self, limit: int) -> bytes:
         return self.payload[:limit]
+
+    def geturl(self) -> str:
+        return self.url
 
 
 class FakeOpener:
@@ -64,6 +69,26 @@ class FakeOpener:
         return FakeResponse(f"{callback}({json.dumps(payload)})".encode())
 
 
+class PortalRedirectOpener:
+    def __init__(self):
+        self.requests: list[str] = []
+
+    def open(self, req, timeout: float):
+        self.requests.append(req.full_url)
+        parsed = parse.urlparse(req.full_url)
+        if parsed.path.endswith("/rad_user_info"):
+            return FakeResponse(
+                b'<html><meta http-equiv="refresh" content="0;url=/srun_portal_pc?ac_id=1&theme=pro"></html>',
+                "https://aaa.uestc.edu.cn/",
+            )
+        if parsed.path.endswith("/srun_portal_pc"):
+            return FakeResponse(
+                b'<html><script>var CONFIG = { page : \'account\', ip: \'218.194.1.2\' };</script></html>',
+                req.full_url,
+            )
+        raise AssertionError(f"Unexpected endpoint: {parsed.path}")
+
+
 class FakeCredentialStore:
     def __init__(self, configured: bool = False):
         self.saved: tuple[str, str, str] | None = None
@@ -84,6 +109,7 @@ class RecoveryFakeClient:
         self.statuses = iter(statuses)
         self.login_ok = login_ok
         self.login_calls = 0
+        self.login_ips: list[str] = []
         self.config = test_config()
 
     def status(self) -> dict[str, str]:
@@ -92,8 +118,11 @@ class RecoveryFakeClient:
         except StopIteration:
             return {"error": "not_online_error"}
 
-    def login(self, username: str, password: str) -> dict[str, str | bool]:
+    def login(
+        self, username: str, password: str, client_ip: str = ""
+    ) -> dict[str, str | bool]:
         self.login_calls += 1
+        self.login_ips.append(client_ip)
         return {"ok": self.login_ok, "error": "ok" if self.login_ok else "auth_error"}
 
 
@@ -161,13 +190,19 @@ class AlgorithmTests(unittest.TestCase):
         self.assertEqual(app.parse_jsonp('{"error":"ok"}')["error"], "ok")
         self.assertEqual(
             app.parse_jsonp(
-                '<html><script>var CONFIG = { page : \'account\' };</script></html>'
+                '<html><script>var CONFIG = { page : \'account\', ip: \'218.194.1.2\' };</script></html>'
             )["error"],
             "not_online_error",
         )
         self.assertEqual(
             app.parse_jsonp(
-                '<html><script>var CONFIG = { page : \'success\' };</script></html>'
+                '<html><script>var CONFIG = { page : \'account\', ip: \'218.194.1.2\' };</script></html>'
+            )["client_ip"],
+            "218.194.1.2",
+        )
+        self.assertEqual(
+            app.parse_jsonp(
+                '<html><script>if (true) { var CONFIG = { page : \'success\' }; }</script></html>'
             )["error"],
             "ok",
         )
@@ -193,6 +228,14 @@ class ClientTests(unittest.TestCase):
         self.assertNotIn("user_name", sanitized)
         self.assertNotIn("user_mac", sanitized)
 
+    def test_status_follows_portal_login_redirect_for_client_ip(self):
+        opener = PortalRedirectOpener()
+        client = app.SrunClient(test_config(), opener=opener)
+        status = client.status()
+        self.assertEqual(status["error"], "not_online_error")
+        self.assertEqual(status["client_ip"], "218.194.1.2")
+        self.assertEqual(len(opener.requests), 2)
+
     def test_login_uses_challenge_ip_and_hides_plain_password(self):
         result = self.client.login("202300000000", "Dummy#123")
         self.assertTrue(result["ok"])
@@ -205,6 +248,14 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(query["password"][0].startswith("{MD5}"))
         self.assertTrue(query["info"][0].startswith("{SRBX1}"))
         self.assertNotIn("Dummy#123", login_url)
+
+    def test_login_falls_back_to_gateway_route_ip(self):
+        with patch.object(app, "detect_local_ip", return_value="218.194.1.9"):
+            result = self.client.login("202300000000", "Dummy#123")
+        self.assertTrue(result["ok"])
+        challenge_url = self.opener.requests[0]
+        query = parse.parse_qs(parse.urlparse(challenge_url).query)
+        self.assertEqual(query["ip"], ["218.194.1.9"])
 
     def test_fully_qualified_username_is_not_rewritten(self):
         self.assertEqual(self.client.normalize_username("student@cmcc"), "student@cmcc")
@@ -262,7 +313,7 @@ class ClientTests(unittest.TestCase):
     def test_recovery_test_waits_for_offline_then_confirms_online(self):
         client = RecoveryFakeClient(
             [
-                {"error": "ok"},
+                {"error": "ok", "online_ip": "218.194.1.2"},
                 {"error": "ok"},
                 {"error": "not_online_error"},
                 {"error": "ok"},
@@ -283,6 +334,7 @@ class ClientTests(unittest.TestCase):
         )
         self.assertEqual(result, 0)
         self.assertEqual(client.login_calls, 1)
+        self.assertEqual(client.login_ips, ["218.194.1.2"])
 
     def test_recovery_test_cancel_never_sends_login(self):
         client = RecoveryFakeClient([{"error": "ok"}])
