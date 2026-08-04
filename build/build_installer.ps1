@@ -19,18 +19,23 @@ if (-not $IsccPath) {
 if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
     throw 'Inno Setup 6.7.3 ISCC.exe was not found'
 }
-$version = (Get-Item -LiteralPath $IsccPath).VersionInfo.ProductVersion
-if ($version -notlike '6.7.3*') {
-    throw "Inno Setup 6.7.3 is required; detected $version"
-}
 if (-not (Test-Path -LiteralPath (Join-Path $BundleRoot 'AutoLoginUESTC.exe'))) {
     throw 'Build the PyInstaller bundle before the installer'
 }
 New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
 
 $scriptPath = Join-Path $projectRoot 'installer\AutoLoginUESTC.iss'
-& $IsccPath "/DSourceDir=$BundleRoot" "/DOutputDir=$OutputRoot" $scriptPath
-if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
+$compilerOutput = @(
+    & $IsccPath "/DSourceDir=$BundleRoot" "/DOutputDir=$OutputRoot" $scriptPath 2>&1
+)
+$compilerExitCode = $LASTEXITCODE
+$compilerOutput | ForEach-Object { Write-Host "$_" }
+$compilerText = ($compilerOutput | ForEach-Object { "$_" }) -join "`n"
+$versionPattern = '(?m)^Compiler engine version: Inno Setup 6\.7\.3(?:\.\d+)?\s*$'
+if ($compilerText -notmatch $versionPattern) {
+    throw 'Inno Setup 6.7.3 compiler engine was not detected'
+}
+if ($compilerExitCode -ne 0) { throw 'Inno Setup build failed' }
 
 $installer = Get-ChildItem -LiteralPath $OutputRoot -Filter 'AutoLoginUESTC-v0.4.0-windows-x64-setup.exe' |
     Select-Object -First 1

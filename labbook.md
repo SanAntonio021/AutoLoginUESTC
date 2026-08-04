@@ -201,6 +201,15 @@
 - Interpretation: 前两轮记录只能证明 PowerShell 调用方式错误，不能证明 Inno Setup 安装包本身执行失败。
 - Next: 本地复核并再次推送；CI 必须实际找到 `ISCC.exe` 后才能进入安装器编译。
 
+### 2026-08-04 19:08 - 改用编译器引擎横幅校验 Inno Setup 版本
+
+- Intent: 定位 Inno Setup 便携提取通过后的安装器编译失败。
+- Action: 检查 Push run `30903220480`；对照官方 `ISCC.dpr`，删除 `ISCC.exe` 文件资源的 `ProductVersion` 检查，改为捕获实际编译输出中的 `Compiler engine version: Inno Setup 6.7.3`，并保留真实退出码检查。
+- Files: `build/build_installer.ps1`、`tests/test_cli.py`、`labbook.md`。
+- Result: 云端已确认便携提取和 `ISCC.exe` 存在性检查通过；失败值来自 `ISCC.exe` 文件资源固定报告的 `0.0.0.0`，尚未进入 `.iss` 编译。CI 下载 URL 与官方 SHA-256 未变。
+- Interpretation: 发布包哈希锁定分发身份，编译器引擎横幅锁定实际加载的 `ISCmplr.dll` 版本；两者共同替代不可靠的 PE `ProductVersion`。
+- Next: 本地测试和清单校验后推送，验证安装器真正编译及静默安装/卸载冒烟。
+
 ## Key Figures
 
 无。

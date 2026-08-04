@@ -140,6 +140,14 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("& $installer @arguments", workflow)
         self.assertIn("Test-Path -LiteralPath $isccPath -PathType Leaf", workflow)
 
+    def test_installer_build_checks_the_compiler_engine_banner(self):
+        script = (PROJECT_ROOT / "build" / "build_installer.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn(".VersionInfo.ProductVersion", script)
+        self.assertIn("Compiler engine version: Inno Setup 6\\.7\\.3", script)
+        self.assertIn("$compilerExitCode = $LASTEXITCODE", script)
+
 
 if __name__ == "__main__":
     unittest.main()
