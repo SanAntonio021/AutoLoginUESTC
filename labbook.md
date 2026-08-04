@@ -86,6 +86,16 @@
 - Interpretation: 测试流程已具备本地离线记录和人工确认边界；逻辑网络暂时断开时会等待网关恢复，底层网络恢复仍由 Windows 或用户负责，下一步可由用户在电脑前执行真实受控测试。
 - Next: 用户先运行 `setup.cmd` 配置凭据，再按 `TEST_RECOVERY.md` 执行受控测试。
 
+### 2026-08-04 11:00 - 修正 UESTC 注销后的离线识别
+
+- Intent: 解释首次受控测试中的 `waiting_for_offline` 和 `malformed JSONP`，使门户注销后的真实响应能进入重登录分支。
+- Action: 读取用户提供的成功页和登录页地址，并只读检查当前门户。发现在线状态接口返回 JSONP；注销后可能返回 `/srun_portal_pc` 的 HTML 或 `CONFIG.page=account` 页面，而不是 JSONP。
+- Files: `uestc_autologin.py`、`tests/test_uestc_autologin.py`、`TEST_RECOVERY.md`。
+- Command: `py -3 -m py_compile uestc_autologin.py`；`py -3 -m unittest discover -s tests -v`；真实只读 `status`、`doctor`。
+- Result: 13/13 单元测试通过；真实 `status` 和 `doctor` 通过；第一次受控测试在 180 秒内未检测到离线，`login_attempted=false`，未发送登录请求。
+- Interpretation: 第一次测试未验证密码，也未证明自动重登录失败；根因是 HTML 登录页被旧解析器当作 malformed JSONP。现已识别 `CONFIG.page=account`、`CONFIG.page=success` 和 `/srun_portal_pc` 重定向页。
+- Next: 用更新后的代码重新执行一次受控测试；成功条件仍为 `phase=online_confirmed` 且 `ok=true`。
+
 ## Key Figures
 
 无。

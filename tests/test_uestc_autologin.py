@@ -159,6 +159,24 @@ class AlgorithmTests(unittest.TestCase):
     def test_jsonp_parser(self):
         self.assertEqual(app.parse_jsonp('cb({"error":"ok"});')["error"], "ok")
         self.assertEqual(app.parse_jsonp('{"error":"ok"}')["error"], "ok")
+        self.assertEqual(
+            app.parse_jsonp(
+                '<html><script>var CONFIG = { page : \'account\' };</script></html>'
+            )["error"],
+            "not_online_error",
+        )
+        self.assertEqual(
+            app.parse_jsonp(
+                '<html><script>var CONFIG = { page : \'success\' };</script></html>'
+            )["error"],
+            "ok",
+        )
+        self.assertEqual(
+            app.parse_jsonp(
+                '<html><meta http-equiv="refresh" content="0;url=/srun_portal_pc"></html>'
+            )["error"],
+            "not_online_error",
+        )
         with self.assertRaises(app.PortalError):
             app.parse_jsonp("not-jsonp")
 

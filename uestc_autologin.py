@@ -20,6 +20,7 @@ from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import sys
 import time
@@ -105,6 +106,30 @@ class AppConfig:
         return config
 
 
+_PORTAL_PAGE_RE = re.compile(r"\bpage\s*:\s*['\"]([a-z0-9_-]+)['\"]", re.IGNORECASE)
+
+
+def parse_portal_html(text: str) -> dict[str, Any] | None:
+    """Classify the known UESTC portal pages returned after redirects."""
+    lowered = text.lower()
+    if "<html" not in lowered and "<!doctype" not in lowered:
+        return None
+    if "srun_portal_pc" in lowered:
+        return {"error": "not_online_error", "portal_page": "login"}
+
+    page_match = _PORTAL_PAGE_RE.search(text)
+    if page_match:
+        page = page_match.group(1).lower()
+        if page == "success":
+            return {"error": "ok", "portal_page": page}
+        if page in {"account", "login"}:
+            return {"error": "not_online_error", "portal_page": page}
+
+    if 'id="username"' in lowered and 'id="password"' in lowered:
+        return {"error": "not_online_error", "portal_page": "login"}
+    return None
+
+
 def parse_jsonp(text: str) -> dict[str, Any]:
     value = text.strip()
     if not value:
@@ -115,6 +140,9 @@ def parse_jsonp(text: str) -> dict[str, Any]:
         left = value.find("(")
         right = value.rfind(")")
         if left < 1 or right <= left:
+            portal_page = parse_portal_html(value)
+            if portal_page is not None:
+                return portal_page
             raise PortalError("Portal returned malformed JSONP")
         payload = value[left + 1 : right]
     try:
