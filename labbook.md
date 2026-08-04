@@ -210,6 +210,15 @@
 - Interpretation: 发布包哈希锁定分发身份，编译器引擎横幅锁定实际加载的 `ISCmplr.dll` 版本；两者共同替代不可靠的 PE `ProductVersion`。
 - Next: 本地测试和清单校验后推送，验证安装器真正编译及静默安装/卸载冒烟。
 
+### 2026-08-04 19:19 - 限定安装器冒烟的子进程等待
+
+- Intent: 处理安装器编译成功后静默安装/卸载冒烟长期无输出的问题。
+- Action: 检查 Push run `30903691671` 和 PR run `30903696044` 的步骤状态；将安装器与卸载器从 `Start-Process -Wait` 改为进程对象 `WaitForExit(120000)`，超时只终止本脚本启动的进程；增加安装、无 Python CLI、卸载三阶段输出，并给 Actions 步骤设置 8 分钟上限。
+- Files: `build/verify_installer.ps1`、`.github/workflows/windows.yml`、`tests/test_cli.py`、`labbook.md`。
+- Result: 两条云端运行均已通过 Inno Setup 便携提取和安装器编译，确定挂起范围仅在冒烟步骤；当前运行尚未提供阶段日志，已准备带边界的诊断修复。
+- Interpretation: Windows PowerShell 的 `Start-Process -Wait` 会等待相关子进程树；冒烟只需等待直接启动的安装器或卸载器主进程，并必须有确定超时。
+- Next: 取消两条已挂起运行，完成本地测试和清单校验后推送。
+
 ## Key Figures
 
 无。

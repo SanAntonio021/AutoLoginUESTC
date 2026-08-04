@@ -84,6 +84,7 @@ jobs:
         run: .\build\build_installer.ps1 -IsccPath $env:ISCC_PATH
 
       - name: Smoke-test silent install and uninstall
+        timeout-minutes: 8
         shell: powershell
         run: |
           $installer = Join-Path $PWD 'artifacts\AutoLoginUESTC-v0.4.0-windows-x64-setup.exe'

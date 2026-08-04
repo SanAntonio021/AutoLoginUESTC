@@ -148,6 +148,19 @@ class CliTests(unittest.TestCase):
         self.assertIn("Compiler engine version: Inno Setup 6\\.7\\.3", script)
         self.assertIn("$compilerExitCode = $LASTEXITCODE", script)
 
+    def test_installer_smoke_test_bounds_native_process_waits(self):
+        script = (PROJECT_ROOT / "build" / "verify_installer.ps1").read_text(
+            encoding="utf-8"
+        )
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "windows.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("WaitForExit($TimeoutSeconds * 1000)", script)
+        self.assertIn("$process.Kill()", script)
+        self.assertNotIn("-Wait -PassThru", script)
+        self.assertNotIn("$env:RUNNER_TEMP", script)
+        self.assertIn("timeout-minutes: 8", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

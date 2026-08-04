@@ -16,6 +16,31 @@ if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue
     throw 'Refusing smoke test because an AutoLoginUESTC task already exists'
 }
 
+function Invoke-SmokeProcess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [Parameter(Mandatory = $true)]
+        [string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [int]$TimeoutSeconds = 120
+    )
+    Write-Host "Smoke stage: $Name"
+    $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru
+    try {
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            try { $process.Kill() } catch { }
+            throw "$Name timed out after $TimeoutSeconds seconds"
+        }
+        $exitCode = $process.ExitCode
+    }
+    finally {
+        $process.Dispose()
+    }
+    if ($exitCode -ne 0) { throw "$Name failed: $exitCode" }
+    Write-Host "Smoke stage passed: $Name"
+}
+
 $setupArguments = @(
     '/VERYSILENT',
     '/SUPPRESSMSGBOXES',
@@ -23,8 +48,7 @@ $setupArguments = @(
     '/SP-',
     "/DIR=$install"
 )
-$setup = Start-Process -FilePath $installer -ArgumentList $setupArguments -Wait -PassThru
-if ($setup.ExitCode -ne 0) { throw "Silent installation failed: $($setup.ExitCode)" }
+Invoke-SmokeProcess -Name 'silent install' -FilePath $installer -ArgumentList $setupArguments
 
 $cli = Join-Path $install 'AutoLoginUESTC-CLI.exe'
 $gui = Join-Path $install 'AutoLoginUESTC.exe'
@@ -39,11 +63,13 @@ $originalPath = $env:Path
 $originalPythonHome = $env:PYTHONHOME
 try {
     $env:Path = "$env:SystemRoot\System32"
-    $env:PYTHONHOME = Join-Path $env:RUNNER_TEMP 'python-not-installed'
+    $env:PYTHONHOME = Join-Path ([System.IO.Path]::GetTempPath()) 'AutoLoginUESTC-python-not-installed'
+    Write-Host 'Smoke stage: standalone CLI without Python on PATH'
     $version = & $cli --version
     if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.4.0') {
         throw "Installed standalone CLI failed without Python on PATH: $version"
     }
+    Write-Host 'Smoke stage passed: standalone CLI without Python on PATH'
 }
 finally {
     $env:Path = $originalPath
@@ -54,10 +80,9 @@ if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue
     throw 'Silent installation must not create a scheduled task'
 }
 
-$uninstall = Start-Process -FilePath $uninstaller -ArgumentList @(
+Invoke-SmokeProcess -Name 'silent uninstall' -FilePath $uninstaller -ArgumentList @(
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-) -Wait -PassThru
-if ($uninstall.ExitCode -ne 0) { throw "Silent uninstall failed: $($uninstall.ExitCode)" }
+)
 if (Test-Path -LiteralPath $cli) { throw 'Installed CLI remained after uninstall' }
 if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue) {
     throw 'Silent uninstall left an AutoLoginUESTC task'
