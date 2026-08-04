@@ -119,6 +119,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result, 2)
             self.assertIn("elevated GUI", stderr.getvalue())
 
+    def test_build_script_uses_the_active_setup_python(self):
+        script = (PROJECT_ROOT / "build" / "build_windows.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Get-Command -Name 'python.exe'", script)
+        self.assertIn("Select-Object -First 1", script)
+        self.assertNotIn("& py -3", script)
+
 
 if __name__ == "__main__":
     unittest.main()

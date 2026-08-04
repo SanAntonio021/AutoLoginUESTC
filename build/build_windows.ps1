@@ -10,12 +10,20 @@ $workRoot = Join-Path $projectRoot 'build\pyinstaller'
 $artifactRoot = Join-Path $projectRoot 'artifacts'
 $bundleRoot = Join-Path $distRoot 'AutoLoginUESTC'
 
-$architecture = & py -3 -c "import platform; print(platform.machine())"
+$pythonPath = (
+    Get-Command -Name 'python.exe' -CommandType Application -ErrorAction Stop |
+        Select-Object -First 1
+).Source
+$architecture = & $pythonPath -c "import platform; print(platform.machine())"
+if ($LASTEXITCODE -ne 0) { throw 'Python architecture check failed' }
+$architecture = "$architecture".Trim()
 if ($architecture.Trim().ToLowerInvariant() -notin @('amd64', 'x86_64')) {
     throw "Python x64 is required; detected $architecture"
 }
-$pyInstallerVersion = & py -3 -m PyInstaller --version
-if ($pyInstallerVersion.Trim() -ne '6.21.0') {
+$pyInstallerVersion = & $pythonPath -m PyInstaller --version
+if ($LASTEXITCODE -ne 0) { throw 'PyInstaller is not installed for the active Python' }
+$pyInstallerVersion = "$pyInstallerVersion".Trim()
+if ($pyInstallerVersion -ne '6.21.0') {
     throw "PyInstaller 6.21.0 is required; detected $pyInstallerVersion"
 }
 
@@ -38,7 +46,7 @@ New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
 
 Push-Location $projectRoot
 try {
-    & py -3 -m PyInstaller --noconfirm --clean --distpath $distRoot --workpath $workRoot '.\AutoLoginUESTC.spec'
+    & $pythonPath -m PyInstaller --noconfirm --clean --distpath $distRoot --workpath $workRoot '.\AutoLoginUESTC.spec'
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed' }
     & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File '.\build\verify_build.ps1' -BundleRoot $bundleRoot
     if ($LASTEXITCODE -ne 0) { throw 'Standalone build verification failed' }

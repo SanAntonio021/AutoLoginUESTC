@@ -160,7 +160,7 @@
 - Action: 收紧计划任务状态校验，拒绝额外动作、额外触发器和网络前置条件；使 Draft Release 更新时指向最新 CI 提交；随后执行两次干净构建，第二次覆盖全部最终修正。
 - Files: `autologinuestc_startup.py`、`tests/test_startup.py`、`.github/workflows/windows.yml`、`labbook.md`。
 - Command: `py -3 -m py_compile ...`；`py -3 -m unittest discover -s tests -v`；`py -3 tools\security_scan.py`；`build\build_windows.ps1 -Clean`；PE 资源和 ZIP 结构检查；打包版 `discover`。
-- Result: 42/42 测试通过，安全扫描 0 项发现；GUI/CLI 均为 x64，分别使用 `requireAdministrator`/`asInvoker`，仅含版本和 manifest 资源，无图标资源；包内 0 个 `.py`、无凭据和日志；打包版只读发现确认 `aaa.uestc.edu.cn`、`ac_id=1`、`@dx-uestc/@dx`。规范第三方许可文本换行后再次干净构建，最终 ZIP SHA-256 为 `9d63178058fea2e2b57ddad588139177446e6a7db355f9f8bb23a35cb540d5a2`。
+- Result: 42/42 测试通过，安全扫描 0 项发现；GUI/CLI 均为 x64，分别使用 `requireAdministrator`/`asInvoker`，仅含版本和 manifest 资源，无图标资源；包内 0 个 `.py`、无凭据和日志；打包版只读发现确认 `aaa.uestc.edu.cn`、`ac_id=1`、`@dx-uestc/@dx`。规范第三方许可文本并修复解释器选择后再次干净构建，最新本地 ZIP SHA-256 为 `0b672f60a02857ed16eae55746176048bda51d63493fefa8b6f72e37a6bf4915`；正式候选以 CI 生成的 `SHA256SUMS.txt` 为准。
 - Limitation: 当前进程未提权，GUI 启动冒烟被本地脚本标记为 `skipped_non_elevated`；本机没有 Inno Setup，安装器编译、静默安装和卸载冒烟交给 GitHub Actions。未创建计划任务，未下线，未登录，未重启。
 - Interpretation: 本地源码和 ZIP 已达到提交条件；安装器是否可编译仍以 CI 为准，实体机无人值守恢复仍保持未验收。
 - Next: 更新源码 `MANIFEST.sha256`，同步脱敏交付副本，审查并提交推送。
@@ -173,6 +173,15 @@
 - Result: 两次运行均在 `Set up Python 3.13.1 x64` 结束时报告 `No file ... matched to [**/requirements.txt or **/pyproject.toml]`，后续测试和构建均未开始；根因是缓存键未指向项目的自定义依赖文件，不是代码、测试或 Inno Setup 失败。
 - Interpretation: 修复范围只涉及 CI 缓存输入；本地构建候选无需变化。下一次运行才会首次验证云端 PyInstaller 和 Inno Setup 链路。
 - Next: 更新源码清单和交付副本，提交修复并监控新运行。
+
+### 2026-08-04 18:43 - 修复 CI Python 启动器漂移
+
+- Intent: 定位缓存修复后首次进入 PyInstaller 步骤的失败。
+- Action: 将构建脚本从 `py -3` 改为解析 PATH 中由 `actions/setup-python` 激活的 `python.exe`，并为解释器架构和 PyInstaller 版本检查增加明确退出码判断；新增回归测试。
+- Files: `build/build_windows.ps1`、`tests/test_cli.py`、`labbook.md`。
+- Result: 云端依赖安装、安全扫描和 42/42 测试通过；构建日志显示 `py -3` 错选 Runner 预装的 Python 3.14.6，而依赖安装在 Python 3.13.1。失败发生在 PyInstaller 启动前，Inno Setup 仍未运行。
+- Interpretation: Runner 同时安装多个 Python 时，`py -3` 不保证使用 `setup-python` 选定版本；PATH 中的 `python.exe` 才与前序 pip 安装环境一致。
+- Next: 本地用修正后的脚本干净构建，更新清单后提交并再次监控 CI。
 
 ## Key Figures
 
