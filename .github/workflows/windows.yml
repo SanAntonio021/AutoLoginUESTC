@@ -69,10 +69,9 @@ jobs:
             '/PORTABLE=1'
             "/DIR=$destination"
           )
-          & $installer @arguments
-          $installExitCode = $LASTEXITCODE
-          if ($installExitCode -ne 0) {
-            throw "Inno Setup portable extraction failed with exit code $installExitCode"
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Inno Setup portable extraction failed with exit code $($process.ExitCode)"
           }
           $isccPath = Join-Path $destination 'ISCC.exe'
           if (-not (Test-Path -LiteralPath $isccPath -PathType Leaf)) {

@@ -134,6 +134,10 @@ class CliTests(unittest.TestCase):
         self.assertIn("'/PORTABLE=1'", workflow)
         self.assertIn("'/NOICONS'", workflow)
         self.assertIn("'/TASKS='", workflow)
+        self.assertIn("Start-Process -FilePath $installer", workflow)
+        self.assertIn("-Wait -PassThru", workflow)
+        self.assertIn("$process.ExitCode", workflow)
+        self.assertNotIn("& $installer @arguments", workflow)
         self.assertIn("Test-Path -LiteralPath $isccPath -PathType Leaf", workflow)
 
 

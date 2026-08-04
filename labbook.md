@@ -188,9 +188,18 @@
 - Intent: 定位解释器修复后的下一处云端失败，并继续验证安装器链路。
 - Action: 检查 Push run `30902310439` 和 PR run `30902313246`；对照 Inno Setup 6.7.3 官方 `setup.iss`、`isportable.iss` 与官方 Windows Actions，将编译器准备步骤改为 `/PORTABLE=1 /NOICONS /TASKS=`，并增加退出码和 `ISCC.exe` 存在性检查。
 - Files: `.github/workflows/windows.yml`、`tests/test_cli.py`、`labbook.md`。
-- Result: 两条云端运行均已通过 Python 3.13.1、扫描、43/43 测试和 PyInstaller onedir 构建，随后在普通 Inno Setup 安装模式下返回非零；便携模式修复后本地 44/44 测试通过，安全扫描 0 项发现。
+- Result: 两条云端运行均已通过 Python 3.13.1、扫描、43/43 测试和 PyInstaller onedir 构建，随后在准备 Inno Setup 步骤中由 `$LASTEXITCODE -ne 0` 保护条件中止；当时尚未取得可靠的子进程退出码。便携模式修复后本地 44/44 测试通过，安全扫描 0 项发现。
 - Interpretation: Python 解释器问题已关闭；当前剩余风险收敛到 CI 的 Inno Setup 便携提取、安装器编译及静默安装/卸载冒烟。
 - Next: 更新清单、提交推送，再监控两条 CI；全部通过后才触发不可见 Draft Release。
+
+### 2026-08-04 19:01 - 等待 Inno Setup GUI 子系统进程
+
+- Intent: 解释便携参数加入后准备步骤为何仍被判定失败。
+- Action: 检查 PR run `30902859200` 的精确错误，确认异常中的退出码为空；将 PowerShell 的调用从 `&` 改为 `Start-Process -Wait -PassThru`，通过进程对象读取真实 `ExitCode`，并扩展回归断言。
+- Files: `.github/workflows/windows.yml`、`tests/test_cli.py`、`labbook.md`。
+- Result: Inno Setup 安装包属于 GUI 子系统程序；Windows PowerShell 直接调用后未可靠设置 `$LASTEXITCODE`，空值与 `0` 比较导致保护条件误判。官方便携参数和官方 SHA-256 保持不变。
+- Interpretation: 前两轮记录只能证明 PowerShell 调用方式错误，不能证明 Inno Setup 安装包本身执行失败。
+- Next: 本地复核并再次推送；CI 必须实际找到 `ISCC.exe` 后才能进入安装器编译。
 
 ## Key Figures
 
