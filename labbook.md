@@ -307,17 +307,28 @@
 - Acceptance: `ACCEPTANCE.md` 中“用户网页下线后，后台任务恢复在线”标记为通过。该结果不证明电脑重启恢复。
 - Next: 刷新 SHA-256 清单并重建候选 ZIP；真实重启仍须用户另行授权。
 
+### 2026-08-05 19:50 - 简化首次设置 GUI
+
+- Intent: 解决原界面把门户、凭据、计划任务和诊断控件平铺在同一页，以及账号输入框与 `@dx-uestc` 下拉框重复表达的问题。
+- Action: 将主界面重构为“当前状态 + 登录信息 + 单一主按钮”；合并保存凭据、SYSTEM 自检和开机任务启用流程；已完成状态自动收起空密码框；把门户详情、自检和报告移入折叠的“高级工具”。支持域在界面隐藏，学号保存时后台补全；未知完整账号保持原样。任务安装后必须通过完整合同校验，否则 GUI 不再报告成功。
+- Files: `autologinuestc_gui.py`、`tests/test_gui.py`、`README.md`、`labbook.md`、`MANIFEST.sha256`。
+- Verification: `python -m unittest discover -s tests -v` 为 54/54 通过；`python tools/security_scan.py` 为 0 项发现；首次设置和已启用两种虚拟状态均完成 776 x 689 窗口截图检查，无文字重叠或后缀下拉框。
+- Build: PyInstaller 6.21.0 / Python 3.13.1 x64 干净构建通过，独立 ZIP 含 1003 个文件、0 个 `.py`，SHA-256 为 `291c8c3aef5af7c14b5216420af906e9d9aca96efcb7283343781046ccce361a`。
+- Limitation: 本机没有 Inno Setup 6.7.3；下载后执行官方便携编译器被当前安全策略拦截，因此本轮没有生成新版安装器，也没有覆盖当前 `Program Files` 安装、凭据或计划任务。
+- Next: 取得发布或本机安装授权后，由 GitHub Actions 生成并验证安装器，或在允许执行固定 SHA-256 便携编译器的环境中完成本地构建。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-v0.4.0 已安装，机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。源码和本机受保护配置均为 10 秒轮询；真实网页下线后，Session 0 Monitor 于 1.8 秒内恢复在线。源码通过 49/49 单元测试与安全扫描。电脑重启恢复仍未验证。
+v0.4.0 旧界面安装版仍在本机运行，机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。源码和本机受保护配置均为 10 秒轮询；真实网页下线后，Session 0 Monitor 于 1.8 秒内恢复在线。新界面源码通过 54/54 单元测试、安全扫描、两种状态截图检查和 PyInstaller 构建，但尚未安装。电脑重启恢复仍未验证。
 
 ## Open Issues
 
 - 尚未验证电脑重启后、Windows 登录前的自动认证。
+- 新界面尚未生成安装器并安装到本机；当前 `Program Files` 仍为旧界面。
 - 尚未完成第二台无 Python Windows 11 x64 实体电脑验收。
 
 ## Next Step
