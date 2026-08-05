@@ -175,6 +175,20 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaises(app.ConfigError):
                 app.AppConfig.load(path)
 
+    def test_default_and_release_monitor_interval_are_ten_seconds(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(
+                json.dumps({"gateway": "https://aaa.uestc.edu.cn"}),
+                encoding="utf-8",
+            )
+            self.assertEqual(app.AppConfig.load(path).check_interval_seconds, 10)
+
+        release_config = app.AppConfig.load(PROJECT_ROOT / "config.json")
+        self.assertEqual(release_config.check_interval_seconds, 10)
+
 
 if __name__ == "__main__":
     unittest.main()

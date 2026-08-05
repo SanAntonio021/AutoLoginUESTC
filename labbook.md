@@ -264,19 +264,62 @@
 - Interpretation: `draft-release` job 不执行 checkout，`gh release` 无法从工作目录推断仓库；显式 `GH_REPO` 提供稳定上下文，无需下载源码或扩大权限。
 - Next: 本地复核、更新清单并推送；两条 CI 通过后重新手动生成不可见 Draft Release，并核对同一 run 的 SHA-256。
 
+### 2026-08-04 21:15 - 缩短在线轮询间隔 kickoff
+
+- Intent: 将持续 Monitor 的离线发现上限从约 30 秒缩短到约 10 秒。
+- Evidence: 真实测试于 21:12:12 捕获离线，21:12:41 恢复在线，Session 0 Monitor 全程运行；29 秒耗时与当前 30 秒在线轮询间隔一致。
+- Planned action: 将发行配置和缺省 `check_interval_seconds` 改为 10；补回归测试和 README 说明；不改开机延迟与失败退避。
+- Relevant files: `config.json`、`uestc_autologin.py`、`tests/test_v040_core.py`、`README.md`。
+- Planned command: `python -m unittest discover -s tests -v`；`python tools/security_scan.py`；只读 `status`。
+- Safety boundary: 本轮源码改动不读取凭据或日志，不调用登录或注销，不修改计划任务。已安装配置和 Monitor 重启另行处理。
+- Expected result: 在线时每 10 秒检查一次，通常约 5 秒、最慢约 10 秒发现离线。
+
+### 2026-08-04 21:18 - 10 秒轮询源码验证通过
+
+- Action: 将发行配置和缺省 `check_interval_seconds` 从 30 改为 10；README 明确在线检查与失败退避的区别；新增发行配置回归测试，并修复 `startup status` 测试对真实受保护 ACL 的环境依赖。
+- Files: `config.json`、`uestc_autologin.py`、`README.md`、`tests/test_v040_core.py`、`tests/test_cli.py`。
+- Command: `python -m py_compile uestc_autologin.py autologinuestc_cli.py autologinuestc_startup.py autologinuestc_gui.py`；`python -m unittest discover -s tests -v`；`python tools/security_scan.py`。
+- Result: 语法检查通过；49/49 单元测试通过；安全扫描 0 项发现。新增测试确认缺省配置和发行配置均为 10 秒。
+- Interpretation: 源码和下一份构建产物将以 10 秒轮询；本机已安装到 `ProgramData` 的受保护配置及当前 Session 0 Monitor 尚未更新，不能据此宣称本机已达到 10 秒恢复。
+- Next: 取得管理员操作授权后更新本机受保护配置并重启现有 Monitor，再做一次真实下线恢复测试。
+
+### 2026-08-04 21:19 - 本机安装切换为 10 秒轮询
+
+- Action: 用户同意后，通过一次 UAC 提权校验现有任务合同，停止 Monitor，将受保护 `ProgramData` 配置的 `check_interval_seconds` 改为 10，读回校验后重新启动原任务；失败路径保留原始配置并恢复任务。
+- Result: 提权步骤退出码 0；新的 Session 0 Monitor 于 21:19:32 启动，当前只有一个实例。
+- Safety: 未修改任务定义，未读取凭据或日志，未调用登录或注销，未重启电脑。
+- Interpretation: 本机 Monitor 已加载 10 秒配置；恢复时间仍须通过一次新的真实网页下线测试确认。
+- Next: 用户当次同意并手动下线后，捕获离线与自动恢复时间；成功标准为 10 秒轮询下首次检测后恢复在线。
+
+### 2026-08-04 21:21 - 10 秒轮询候选包构建通过
+
+- Action: 更新源码 SHA-256 清单，运行 `build/build_windows.ps1 -Clean`，并直接读取 ZIP 目录与包内配置。
+- Result: PyInstaller 6.21.0、Python 3.13.1、Windows 11 x64 干净构建退出码 0；GUI/CLI 构建校验通过；ZIP 含 1004 个条目、0 个 `.py` 源文件，包内 `config.json` 的 `check_interval_seconds=10`。首轮 ZIP SHA-256 为 `aba72637501520f582dcbfba26bbcf333a5e6de28ee4adafd16073059ea9293e`。
+- Interpretation: 10 秒参数已进入打包链路。因本条记录改变 `labbook.md`，需再次刷新 `MANIFEST.sha256` 并做最终干净构建，最终 ZIP 哈希以后一轮为准。
+- Next: 刷新清单并完成最终构建；随后等待用户授权真实下线复测。
+
+### 2026-08-05 14:46 - 10 秒轮询真实恢复通过
+
+- Intent: 确认本机受保护配置与 Session 0 Monitor 已实际使用 10 秒在线轮询。
+- Method: 观察器以 1 秒间隔运行只读源码 `status`；用户在网页手动点击一次“下线”；观察器不发送登录或注销请求。
+- Result: 14:45:52.459 捕获 `online=false`，14:45:54.254 恢复 `online=true`，观测恢复耗时 1.8 秒；Session 0 Monitor 全程运行。
+- Interpretation: 10 秒配置下真实自动恢复通过。本轮恰好接近 Monitor 的下一次检查，因此 1.8 秒是单次观测值，不代表固定恢复时间；设计上离线发现仍为最长约 10 秒，另加登录请求耗时。
+- Acceptance: `ACCEPTANCE.md` 中“用户网页下线后，后台任务恢复在线”标记为通过。该结果不证明电脑重启恢复。
+- Next: 刷新 SHA-256 清单并重建候选 ZIP；真实重启仍须用户另行授权。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-本地 APP、首次运行向导和有界重登录测试模式已完成。15/15 单元测试通过；当前认证主机和 `ac_id` 已按实际登录页校正，只读 `status` 与 `doctor` 通过；真实离线后运行 `once` 已恢复在线。未验证持续监控、开机任务或电脑重启。
+v0.4.0 已安装，机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。源码和本机受保护配置均为 10 秒轮询；真实网页下线后，Session 0 Monitor 于 1.8 秒内恢复在线。源码通过 49/49 单元测试与安全扫描。电脑重启恢复仍未验证。
 
 ## Open Issues
 
-- 尚未验证 `monitor` 持续运行时的自动恢复。
-- 尚未安装为 `SYSTEM` 开机任务。
+- 尚未验证电脑重启后、Windows 登录前的自动认证。
+- 尚未完成第二台无 Python Windows 11 x64 实体电脑验收。
 
 ## Next Step
 
-单独设计并授权验证持续监控与开机启动；不能把本次 `once` 结果直接当作重启恢复结果。
+真实重启须用户另行授权；不能把持续 Monitor 结果当作重启恢复结果。之后仍需第二台无 Python Windows 11 x64 实体电脑验收。

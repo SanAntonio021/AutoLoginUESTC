@@ -113,7 +113,7 @@ class AppConfig:
             ac_id=str(raw.get("ac_id", "1")),
             domain=str(raw.get("domain", "@dx-uestc")),
             request_timeout_seconds=float(raw.get("request_timeout_seconds", 6)),
-            check_interval_seconds=float(raw.get("check_interval_seconds", 30)),
+            check_interval_seconds=float(raw.get("check_interval_seconds", 10)),
             retry_initial_seconds=float(raw.get("retry_initial_seconds", 15)),
             retry_max_seconds=float(raw.get("retry_max_seconds", 300)),
             credential_file=str(raw.get("credential_file", "credentials.dpapi")),

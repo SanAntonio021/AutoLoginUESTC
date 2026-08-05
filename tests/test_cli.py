@@ -82,7 +82,14 @@ class CliTests(unittest.TestCase):
 
     def test_startup_status_outputs_json_without_mutation(self):
         stdout = StringIO()
-        with patch.object(cli, "task_status", return_value={"exists": False}):
+        with (
+            patch.object(cli, "task_status", return_value={"exists": False}),
+            patch.object(
+                cli,
+                "acl_status",
+                return_value={"exists": False, "valid": False},
+            ),
+        ):
             with redirect_stdout(stdout):
                 result = cli.main(
                     [

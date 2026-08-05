@@ -21,7 +21,7 @@
 - [ ] 私有目录 ACL 仅有 SYSTEM 和 Administrators 完全访问，继承关闭。
 - [ ] `startup status` 确认 SYSTEM、ServiceAccount、Highest、30 秒延迟、无网络前置条件。
 - [ ] `startup self-test` 返回 `ok=true`，且 `side_effects` 为 status/challenge only。
-- [ ] 用户网页下线后，后台任务恢复在线。
+- [x] 用户网页下线后，后台任务恢复在线。
 - [ ] 断开手机共享后真实重启。
 - [ ] Windows 登录前校园认证恢复，已配置的 ToDesk 服务可远控。
 - [ ] 卸载删除任务、程序、日志和凭据；保留凭据选项另测一次。
