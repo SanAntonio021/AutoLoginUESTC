@@ -1,0 +1,10 @@
+{
+  "gateway": "https://aaa.uestc.edu.cn",
+  "ac_id": "1",
+  "domain": "@dx-uestc",
+  "request_timeout_seconds": 6,
+  "check_interval_seconds": 10,
+  "retry_initial_seconds": 15,
+  "retry_max_seconds": 300,
+  "credential_file": "credentials.dpapi"
+}

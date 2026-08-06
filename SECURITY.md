@@ -1,0 +1,57 @@
+# Security
+
+## Credential boundary
+
+安装版只在已提权的 Tkinter 向导中接收密码。密码不会作为命令行参数、环境变量、临时
+文件或进程间消息传递。项目不读取浏览器密码数据库、Cookie、LocalStorage 或保存的
+表单数据。
+
+账号和密码使用 Windows 机器级 DPAPI 加密，保存为：
+
+```text
+C:\ProgramData\AutoLoginUESTC\credentials.dpapi
+```
+
+机器级 DPAPI 允许同一电脑上的主体调用解密，因此 ACL 是强制安全边界。整个私有目录
+关闭继承，只允许 SID `S-1-5-18`（SYSTEM）和 `S-1-5-32-544`
+（Administrators）完全访问。任务不会从 Git 仓库、下载目录或其他用户可写目录运行。
+
+源码兼容 CLI 的 `user` 范围绑定当前 Windows 用户和电脑，不用于 SYSTEM 开机任务。
+
+## Network boundary
+
+默认入口为 `https://aaa.uestc.edu.cn`。自动发现只接受与入口完全同源的 scheme、host
+和有效端口。urllib 在发送下一跳请求前拒绝跨域重定向；`CONFIG.AuthIP`、meta refresh
+和最终响应地址也执行相同检查。SRun 参数混淆和哈希不能替代 TLS，证书验证不得关闭。
+
+`discover`、`status`、`doctor` 和 `startup self-test` 不发送登录或注销请求。
+`self-test` 只读取状态，并用保存账号调用 challenge。`once` 和 `monitor` 仅在门户明确
+报告离线后读取凭据并登录。项目没有下线接口，也不修改网卡、路由、DNS 或代理。
+
+## Startup task
+
+正式任务为 `\AutoLoginUESTC\Monitor`：SYSTEM、ServiceAccount、最高权限、开机延迟
+30 秒、无限执行、`IgnoreNew`、允许电池、`StartWhenAvailable`、失败后每 60 秒重启，
+最多 3 次。任务不使用 S4U，也不设置“必须已有互联网”。全局命名互斥量阻止重复监控。
+
+`startup self-test` 在需要时创建随机命名的短期 SYSTEM 任务；结果只含布尔值和脱敏
+错误码，读取后删除任务和临时结果文件。
+
+## State, logs, and reports
+
+`state.json` 使用固定字段白名单和原子替换，只保存：schema/app 版本、开始/检查时间、
+在线布尔值、最后动作、错误码和 `system|user` 身份。未知动作和错误会折叠为固定值。
+
+监控日志不记录账号、密码、客户端 IP、MAC、challenge、token 或完整门户响应。验收 ZIP
+只包含结构化 `report.json` 与 `SHA256SUMS.txt`；应用文件只记录相对文件名和 SHA-256。
+
+## Unsigned release
+
+`v0.4.0` 第一版不进行代码签名。Windows SmartScreen 可能显示“未知发布者”。必须从本
+Fork 的 Draft/正式 Release 下载，并按 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对
+SHA-256；不要关闭 SmartScreen，也不要使用来源不明的重打包安装器。
+
+## Vulnerability reports
+
+优先使用仓库 Security 页面私下报告。若不可用，只提交最小脱敏描述。禁止上传
+`credentials.dpapi`、账号、密码、客户端 IP、浏览器资料或完整门户响应。
