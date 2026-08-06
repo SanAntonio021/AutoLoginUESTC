@@ -19,25 +19,23 @@ AutoLoginUESTC 会在 Windows 开机后检查校园网。校园网还没登录�
 
 ## 当前进度
 
-`v0.4.0` 的程序和安装包已经做完。目前已确认：
+[`v0.4.0`](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.0)
+已于 2026 年 8 月 6 日正式发布。目前已确认：
 
 - 可以在 `aaa.uestc.edu.cn`、`ac_id=1` 的校园网环境中重新登录。
-- 中文设置界面、密码保存、后台检查和安装程序可以正常运行。
-- 源码测试和安装包构建检查可以自动运行。
-
-正式发布前还要完成两项测试：
-
-- 电脑重启后，用户还没登录 Windows 时，校园网已经恢复。
-- 在第二台没有安装 Python 的 Windows 11 x64 电脑上完成安装、重启和卸载。
-
-这两项测试通过后，再把 GitHub PR 和 Release 从草稿改成正式发布。
+- 网页手动下线后，后台任务在一次实测中约 1.8 秒恢复在线；正常情况下最长约 10 秒
+  发现掉线，再加一次登录请求的时间。
+- 电脑真实重启后，后台任务在 Windows 启动约 46 秒后运行，并恢复校园网认证。
+- 中文设置界面、密码保存、后台任务和安装程序已经完成本机测试。
+- 54 项单元测试全部通过，GitHub Actions 已完成构建、安装和卸载检查。
 
 ## 安装
 
-从 Draft（测试版）Release 下载：
+从 [`v0.4.0` Release](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.0)
+下载：
 
-- `AutoLoginUESTC-v0.4.0-windows-x64-setup.exe`
-- `SHA256SUMS.txt`
+- `AutoLoginUESTC-v0.4.0-windows-x64-setup.exe`：普通用户使用。
+- `SHA256SUMS.txt`：核对安装包是否完整。
 
 先按照 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对文件，再运行安装程序。默认安装位置是：
 
@@ -78,7 +76,7 @@ ToDesk 等远程软件需要提前安装，并设置为随 Windows 自动启动�
 - [技术说明](docs/technical-details.md)：后台任务、CLI、文件权限、更新和构建命令。
 - [安全说明](SECURITY.md)：密码保存和日志处理方式。
 - [Windows 安全提示](SMARTSCREEN.md)：安装包校验和 SmartScreen 说明。
-- [验收步骤](ACCEPTANCE.md)：发布前需要完成的测试。
+- [验收记录](ACCEPTANCE.md)：已经完成的测试和后续兼容性检查。
 
 ## 源码运行
 

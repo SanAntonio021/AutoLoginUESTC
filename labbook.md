@@ -317,20 +317,40 @@
 - Limitation: 本机没有 Inno Setup 6.7.3；下载后执行官方便携编译器被当前安全策略拦截，因此本轮没有生成新版安装器，也没有覆盖当前 `Program Files` 安装、凭据或计划任务。
 - Next: 取得发布或本机安装授权后，由 GitHub Actions 生成并验证安装器，或在允许执行固定 SHA-256 便携编译器的环境中完成本地构建。
 
+### 2026-08-05 23:21 - 真实重启恢复通过
+
+- Intent: 验证无需打开图形界面时，开机任务能否自动启动并恢复校园网认证。
+- Preconditions: 重新创建 `\AutoLoginUESTC\Monitor`，完成任务合同校验；`SYSTEM` 自检通过，机器凭据可解密，status 和 challenge 检查正常；ToDesk 服务为自动启动。
+- Result: Windows 于 23:10:00 启动，`AutoLoginUESTC-CLI.exe` 后台进程于 23:10:46 启动；校园门户返回 `online=true`、`portal_error=ok`；ToDesk 服务正在运行。后台进程占用约 16-21 MB 内存。
+- Interpretation: 用户确认这台电脑此前每次重启都会失去校园网认证。本次没有打开 GUI，开机任务自动运行后门户恢复在线，因此真实重启恢复通过。
+- Limitation: 本轮确认了后台任务和 ToDesk 服务随系统启动，尚未从外部设备直接验证 Windows 登录前的 ToDesk 远程连接。
+
+### 2026-08-06 10:01 - v0.4.0 正式发布
+
+- Action: 将 PR #1 标记为 Ready 并合并；以合并后的 `main` 创建 `v0.4.0` 标签，替换旧 Draft 附件并公开 Release。
+- Verification: `main` 与 `v0.4.0` 均指向提交 `29002a0`；54/54 单元测试通过；敏感信息扫描为零发现；GitHub Actions 完成 PyInstaller、Inno Setup、静默安装、无 Python CLI 和卸载检查。
+- Artifacts: 安装器、ZIP 和 `SHA256SUMS.txt` 的 GitHub 端 SHA-256 与本机验收产物一致，发布页和安装器下载返回 HTTP 200。
+- Result: [AutoLoginUESTC v0.4.0](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.0) 已公开。第二台电脑没有复现重启后认证失效，后续只承担安装和卸载兼容性检查。
+
+### 2026-08-06 - 清水河畔发布
+
+- Action: 完成面向普通用户的帖子排版，使用实际 AutoLoginUESTC 设置界面截图，说明使用方法、实测结果和下载地址。
+- Result: 用户在“作品发布”分类自行发布《AutoLoginUESTC：给实验室电脑用的校园网自动登录工具》。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-v0.4.0 旧界面安装版仍在本机运行，机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。源码和本机受保护配置均为 10 秒轮询；真实网页下线后，Session 0 Monitor 于 1.8 秒内恢复在线。新界面源码通过 54/54 单元测试、安全扫描、两种状态截图检查和 PyInstaller 构建，但尚未安装。电脑重启恢复仍未验证。
+`v0.4.0` 已正式发布。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。新界面通过 54/54 单元测试、安全扫描、截图检查、GitHub Actions 构建、安装和卸载检查。
 
 ## Open Issues
 
-- 尚未验证电脑重启后、Windows 登录前的自动认证。
-- 新界面尚未生成安装器并安装到本机；当前 `Program Files` 仍为旧界面。
-- 尚未完成第二台无 Python Windows 11 x64 实体电脑验收。
+- 尚未从外部设备直接验证 Windows 登录前的 ToDesk 远程连接。
+- 第二台无 Python Windows 11 x64 电脑尚未完成安装和卸载兼容性测试。
+- 安装器尚未配置数字签名，Windows 可能显示“未知发布者”。
 
 ## Next Step
 
-真实重启须用户另行授权；不能把持续 Monitor 结果当作重启恢复结果。之后仍需第二台无 Python Windows 11 x64 实体电脑验收。
+收集其他教学区有线网络环境的使用反馈；后续版本继续验证新电脑安装、卸载和不同网络环境的兼容性。
