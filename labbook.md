@@ -337,13 +337,27 @@
 - Action: 完成面向普通用户的帖子排版，使用实际 AutoLoginUESTC 设置界面截图，说明使用方法、实测结果和下载地址。
 - Result: 用户在“作品发布”分类自行发布《AutoLoginUESTC：给实验室电脑用的校园网自动登录工具》。
 
+### 2026-08-07 - v0.4.1 固定安装目录并正式发布
+
+- Intent: 修复安装器允许自选目录，但 SYSTEM 开机任务只接受 `C:\Program Files\AutoLoginUESTC` 的路径合同不一致问题。
+- Action: 安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录选择页，不复用旧自定义目录，并拒绝 `/DIR` 覆盖；`v0.4.1` 手动附件只保留安装器和 `SHA256SUMS.txt`，原 `v0.4.0` Release 保持不变。
+- Verification: 56/56 单元测试通过；安全扫描为零发现；`MANIFEST.sha256` 的 40 项一致；PR CI run `31149254383` 和 Release run `31149428194` 通过。CI 实测拒绝自定义目录、固定目录安装、独立 CLI、安装后清理和静默卸载均通过。
+- Artifacts: `AutoLoginUESTC-v0.4.1-windows-x64-setup.exe` 的 SHA-256 为 `3524a46fc0b61f4136759cbde59fde79c3efb66ddc68959a765014d2839b0390`。GitHub 自动生成的源码 ZIP/TAR 继续保留，项目仍按 MIT License 开源。
+- Result: PR #2 已合并，合并提交为 `710286f`；[AutoLoginUESTC v0.4.1](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.1) 已公开。
+
+### 2026-08-07 - River Side 发布
+
+- Action: 按清水河畔帖子的主要内容，在 River Side 的“科技学术 > 程序员之家”发布《AutoLoginUESTC：给实验室电脑用的校园网自动登录工具》。
+- Result: [River Side 话题 22914](https://river-side.cc/t/topic/22914) 已发布，登录态下可见、未隐藏、未删除，同名搜索只命中这一条。
+- Visibility: 未登录访问返回 404，因此对外只表述为“站内登录成员可见”，不表述为匿名公开可见。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-`v0.4.0` 已正式发布。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查。真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。新界面通过 54/54 单元测试、安全扫描、截图检查、GitHub Actions 构建、安装和卸载检查。
+`v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。当前版本通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。这两项实体机恢复结论来自 v0.4.0，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
 
 ## Open Issues
 
