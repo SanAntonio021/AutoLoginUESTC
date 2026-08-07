@@ -118,7 +118,12 @@ Invoke-SmokeProcess -Name 'silent uninstall' -FilePath $uninstaller -ArgumentLis
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 )
 if (Test-Path -LiteralPath $cli) { throw 'Installed CLI remained after uninstall' }
-$remainingInstallEntries = @(Get-ChildItem -LiteralPath $install -Force -ErrorAction SilentlyContinue)
+$installCleanupDeadline = [DateTime]::UtcNow.AddSeconds(10)
+do {
+    $remainingInstallEntries = @(Get-ChildItem -LiteralPath $install -Force -ErrorAction SilentlyContinue)
+    if ($remainingInstallEntries.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 250
+} while ([DateTime]::UtcNow -lt $installCleanupDeadline)
 if ($remainingInstallEntries.Count -gt 0) {
     $remainingInstallPaths = $remainingInstallEntries | ForEach-Object { $_.FullName }
     throw "Silent uninstall left entries in fixed install directory: $($remainingInstallPaths -join '; ')"

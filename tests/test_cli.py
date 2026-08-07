@@ -226,6 +226,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("left the machine data directory", smoke_test)
         self.assertIn("Get-ChildItem -LiteralPath $install -Force", smoke_test)
         self.assertIn("left entries in fixed install directory", smoke_test)
+        self.assertIn("[DateTime]::UtcNow.AddSeconds(10)", smoke_test)
+        self.assertIn("Start-Sleep -Milliseconds 250", smoke_test)
 
 
 if __name__ == "__main__":
