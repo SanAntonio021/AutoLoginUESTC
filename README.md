@@ -19,29 +19,34 @@ AutoLoginUESTC 会在 Windows 开机后检查校园网。校园网还没登录�
 
 ## 当前进度
 
-[`v0.4.0`](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.0)
-已于 2026 年 8 月 6 日正式发布。目前已确认：
+[`v0.4.1`](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.1)
+修复了安装路径与开机任务校验不一致的问题。登录算法和开机恢复机制未改动；以下实测结论
+仍来自 v0.4.0 的实体机验收：
 
 - 可以在 `aaa.uestc.edu.cn`、`ac_id=1` 的校园网环境中重新登录。
 - 网页手动下线后，后台任务在一次实测中约 1.8 秒恢复在线；正常情况下最长约 10 秒
   发现掉线，再加一次登录请求的时间。
 - 电脑真实重启后，后台任务在 Windows 启动约 46 秒后运行，并恢复校园网认证。
 - 中文设置界面、密码保存、后台任务和安装程序已经完成本机测试。
-- 54 项单元测试全部通过，GitHub Actions 已完成构建、安装和卸载检查。
+- v0.4.1 本地 56 项单元测试通过；GitHub Actions 继续验证构建、安装和卸载。
 
 ## 安装
 
-从 [`v0.4.0` Release](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.0)
+从 [`v0.4.1` Release](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.4.1)
 下载：
 
-- `AutoLoginUESTC-v0.4.0-windows-x64-setup.exe`：普通用户使用。
+- `AutoLoginUESTC-v0.4.1-windows-x64-setup.exe`：普通用户使用。
 - `SHA256SUMS.txt`：核对安装包是否完整。
 
-先按照 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对文件，再运行安装程序。默认安装位置是：
+先按照 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对文件，再运行安装程序。安装器会固定
+使用下列位置，不支持选择其他目录：
 
 ```text
 C:\Program Files\AutoLoginUESTC
 ```
+
+公开 Release 不提供可直接运行的 Windows ZIP。GitHub 自动生成的 “Source code (zip)” 和
+“Source code (tar.gz)” 是开源代码快照，不是 Windows 安装包。
 
 ## 第一次使用
 
@@ -76,11 +81,12 @@ ToDesk 等远程软件需要提前安装，并设置为随 Windows 自动启动�
 - [技术说明](docs/technical-details.md)：后台任务、CLI、文件权限、更新和构建命令。
 - [安全说明](SECURITY.md)：密码保存和日志处理方式。
 - [Windows 安全提示](SMARTSCREEN.md)：安装包校验和 SmartScreen 说明。
-- [验收记录](ACCEPTANCE.md)：已经完成的测试和后续兼容性检查。
+- [v0.4.0 验收记录](ACCEPTANCE.md)：已经完成的实体机测试和后续兼容性检查。
+- [更新记录](CHANGELOG.md)：版本差异与发布范围。
 
 ## 源码运行
 
-保留原项目的命令行入口：
+保留原项目的命令行入口，供开发和审查使用：
 
 ```powershell
 py -3 .\uestc_autologin.py status
@@ -89,6 +95,7 @@ py -3 .\uestc_autologin.py monitor
 ```
 
 更多命令和构建方法见[技术说明](docs/technical-details.md)。
+源码目录不用于创建 SYSTEM 开机任务；普通用户请使用 Release 中的安装程序。
 
 ## 许可与来源
 

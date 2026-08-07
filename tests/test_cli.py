@@ -104,7 +104,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse(payload["exists"])
         self.assertEqual(payload["side_effects"], "none; read-only")
 
-    def test_compatibility_entrypoint_reports_v040(self):
+    def test_compatibility_entrypoint_reports_current_version(self):
         completed = subprocess.run(
             [sys.executable, str(PROJECT_ROOT / "uestc_autologin.py"), "--version"],
             check=False,
@@ -162,6 +162,42 @@ class CliTests(unittest.TestCase):
         self.assertIn("Compiler engine version: Inno Setup 6\\.7\\.3", script)
         self.assertIn("$compilerExitCode = $LASTEXITCODE", script)
 
+    def test_installer_enforces_fixed_program_files_directory(self):
+        installer = (PROJECT_ROOT / "installer" / "AutoLoginUESTC.iss").read_text(
+            encoding="utf-8"
+        )
+        smoke_test = (PROJECT_ROOT / "build" / "verify_installer.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("DisableDirPage=yes", installer)
+        self.assertIn("UsePreviousAppDir=no", installer)
+        self.assertIn("function FixedInstallDir(): String;", installer)
+        self.assertIn("if not UsesFixedInstallDir() then", installer)
+        self.assertIn("不要使用 /DIR 更改安装目录", installer)
+        self.assertIn("Join-Path $env:ProgramFiles 'AutoLoginUESTC'", smoke_test)
+        self.assertIn("-ExpectFailure", smoke_test)
+
+    def test_release_version_and_assets_are_consistent(self):
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "windows.yml").read_text(
+            encoding="utf-8"
+        )
+        build_windows = (PROJECT_ROOT / "build" / "build_windows.ps1").read_text(
+            encoding="utf-8"
+        )
+        build_installer = (
+            PROJECT_ROOT / "build" / "build_installer.ps1"
+        ).read_text(encoding="utf-8")
+        installer = (PROJECT_ROOT / "installer" / "AutoLoginUESTC.iss").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(app.APP_VERSION, "0.4.1")
+        self.assertIn('#define MyAppVersion "0.4.1"', installer)
+        self.assertIn("AutoLoginUESTC-v0.4.1-windows-x64-setup.exe", workflow)
+        self.assertIn("AutoLoginUESTC-v0.4.1-windows-x64-setup.exe", build_installer)
+        self.assertNotIn("windows-x64.zip", workflow)
+        self.assertNotIn("windows-x64.zip", build_installer)
+        self.assertNotIn("Compress-Archive", build_windows)
+
     def test_installer_smoke_test_bounds_native_process_waits(self):
         script = (PROJECT_ROOT / "build" / "verify_installer.ps1").read_text(
             encoding="utf-8"
@@ -172,7 +208,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("WaitForExit($TimeoutSeconds * 1000)", script)
         self.assertIn("$process.Kill()", script)
         self.assertNotIn("-Wait -PassThru", script)
-        self.assertNotIn("$env:RUNNER_TEMP", script)
+        self.assertIn("Join-Path $env:ProgramFiles 'AutoLoginUESTC'", script)
+        self.assertIn("CustomDirectoryRejected = 'passed'", script)
         self.assertIn("timeout-minutes: 8", workflow)
 
     def test_silent_uninstall_cannot_block_on_a_cleanup_dialog(self):

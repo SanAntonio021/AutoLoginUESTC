@@ -1,19 +1,25 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$InstallerPath,
-    [Parameter(Mandatory = $true)]
-    [string]$InstallRoot
+    [string]$InstallerPath
 )
 
 $ErrorActionPreference = 'Stop'
 $installer = [System.IO.Path]::GetFullPath($InstallerPath)
-$install = [System.IO.Path]::GetFullPath($InstallRoot)
+$install = [System.IO.Path]::GetFullPath(
+    (Join-Path $env:ProgramFiles 'AutoLoginUESTC')
+)
+$overrideInstall = [System.IO.Path]::GetFullPath(
+    (Join-Path ([System.IO.Path]::GetTempPath()) "AutoLoginUESTC-smoke-$PID")
+)
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
     throw "Installer not found: $installer"
 }
 if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue) {
     throw 'Refusing smoke test because an AutoLoginUESTC task already exists'
+}
+if (Test-Path -LiteralPath $install) {
+    throw "Refusing smoke test because the fixed install directory already exists: $install"
 }
 
 function Invoke-SmokeProcess {
@@ -23,7 +29,8 @@ function Invoke-SmokeProcess {
         [Parameter(Mandatory = $true)]
         [string]$FilePath,
         [string[]]$ArgumentList = @(),
-        [int]$TimeoutSeconds = 120
+        [int]$TimeoutSeconds = 120,
+        [switch]$ExpectFailure
     )
     Write-Host "Smoke stage: $Name"
     $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru
@@ -37,18 +44,33 @@ function Invoke-SmokeProcess {
     finally {
         $process.Dispose()
     }
+    if ($ExpectFailure) {
+        if ($exitCode -eq 0) { throw "$Name unexpectedly succeeded" }
+        Write-Host "Smoke stage passed: $Name was rejected with exit code $exitCode"
+        return
+    }
     if ($exitCode -ne 0) { throw "$Name failed: $exitCode" }
     Write-Host "Smoke stage passed: $Name"
 }
 
-$setupArguments = @(
+$commonSetupArguments = @(
     '/VERYSILENT',
     '/SUPPRESSMSGBOXES',
     '/NORESTART',
-    '/SP-',
-    "/DIR=$install"
+    '/SP-'
 )
-Invoke-SmokeProcess -Name 'silent install' -FilePath $installer -ArgumentList $setupArguments
+Invoke-SmokeProcess `
+    -Name 'custom directory override' `
+    -FilePath $installer `
+    -ArgumentList ($commonSetupArguments + @("/DIR=$overrideInstall")) `
+    -ExpectFailure
+if (Test-Path -LiteralPath (Join-Path $overrideInstall 'AutoLoginUESTC-CLI.exe')) {
+    throw 'Rejected directory override installed application files'
+}
+Invoke-SmokeProcess `
+    -Name 'fixed-directory silent install' `
+    -FilePath $installer `
+    -ArgumentList $commonSetupArguments
 
 $cli = Join-Path $install 'AutoLoginUESTC-CLI.exe'
 $gui = Join-Path $install 'AutoLoginUESTC.exe'
@@ -66,7 +88,7 @@ try {
     $env:PYTHONHOME = Join-Path ([System.IO.Path]::GetTempPath()) 'AutoLoginUESTC-python-not-installed'
     Write-Host 'Smoke stage: standalone CLI without Python on PATH'
     $version = & $cli --version
-    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.4.0') {
+    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.4.1') {
         throw "Installed standalone CLI failed without Python on PATH: $version"
     }
     Write-Host 'Smoke stage passed: standalone CLI without Python on PATH'
@@ -96,6 +118,7 @@ Invoke-SmokeProcess -Name 'silent uninstall' -FilePath $uninstaller -ArgumentLis
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 )
 if (Test-Path -LiteralPath $cli) { throw 'Installed CLI remained after uninstall' }
+if (Test-Path -LiteralPath $install) { throw 'Fixed install directory remained after uninstall' }
 if (Test-Path -LiteralPath $dataRoot) { throw 'Silent uninstall left machine data' }
 if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue) {
     throw 'Silent uninstall left an AutoLoginUESTC task'
@@ -103,6 +126,7 @@ if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue
 
 [pscustomobject]@{
     Install = 'passed'
+    CustomDirectoryRejected = 'passed'
     StandaloneWithoutPythonPath = 'passed'
     TaskCreated = $false
     Uninstall = 'passed'

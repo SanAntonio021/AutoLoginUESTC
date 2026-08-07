@@ -1,6 +1,6 @@
 # SmartScreen and SHA-256
 
-`v0.4.0` 第一版不签名。Windows 可能显示“Windows 已保护你的电脑”或“未知发布者”。
+`v0.4.1` 不签名。Windows 可能显示“Windows 已保护你的电脑”或“未知发布者”。
 这不等于文件已确认恶意，也不等于文件安全；必须先验证来源和 SHA-256。
 
 ## 验证
@@ -8,7 +8,7 @@
 只从本 Fork 的同一 Draft/正式 Release 下载安装器和 `SHA256SUMS.txt`。在下载目录运行：
 
 ```powershell
-Get-FileHash .\AutoLoginUESTC-v0.4.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\AutoLoginUESTC-v0.4.1-windows-x64-setup.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
