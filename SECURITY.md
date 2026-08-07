@@ -15,6 +15,8 @@ C:\ProgramData\AutoLoginUESTC\credentials.dpapi
 机器级 DPAPI 允许同一电脑上的主体调用解密，因此 ACL 是强制安全边界。整个私有目录
 关闭继承，只允许 SID `S-1-5-18`（SYSTEM）和 `S-1-5-32-544`
 （Administrators）完全访问。任务不会从 Git 仓库、下载目录或其他用户可写目录运行。
+v0.4.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录选择页、不复用旧
+自定义目录，并拒绝 `/DIR` 覆盖，避免运行时路径校验与安装结果不一致。
 
 源码兼容 CLI 的 `user` 范围绑定当前 Windows 用户和电脑，不用于 SYSTEM 开机任务。
 
@@ -47,7 +49,7 @@ C:\ProgramData\AutoLoginUESTC\credentials.dpapi
 
 ## Unsigned release
 
-`v0.4.0` 第一版不进行代码签名。Windows SmartScreen 可能显示“未知发布者”。必须从本
+`v0.4.1` 不进行代码签名。Windows SmartScreen 可能显示“未知发布者”。必须从本
 Fork 的 Draft/正式 Release 下载，并按 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对
 SHA-256；不要关闭 SmartScreen，也不要使用来源不明的重打包安装器。
 

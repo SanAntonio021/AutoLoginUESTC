@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       draft_release:
-        description: Create or update the private v0.4.0 Draft Release
+        description: Create or update the private v0.4.1 Draft Release
         required: true
         type: boolean
         default: false
@@ -87,17 +87,15 @@ jobs:
         timeout-minutes: 8
         shell: powershell
         run: |
-          $installer = Join-Path $PWD 'artifacts\AutoLoginUESTC-v0.4.0-windows-x64-setup.exe'
-          $installRoot = Join-Path $env:RUNNER_TEMP 'AutoLoginUESTC-smoke'
-          .\build\verify_installer.ps1 -InstallerPath $installer -InstallRoot $installRoot
+          $installer = Join-Path $PWD 'artifacts\AutoLoginUESTC-v0.4.1-windows-x64-setup.exe'
+          .\build\verify_installer.ps1 -InstallerPath $installer
 
       - name: Upload exact release candidates
         uses: actions/upload-artifact@v4
         with:
-          name: AutoLoginUESTC-v0.4.0-windows-x64
+          name: AutoLoginUESTC-v0.4.1-windows-x64
           path: |
-            artifacts/AutoLoginUESTC-v0.4.0-windows-x64.zip
-            artifacts/AutoLoginUESTC-v0.4.0-windows-x64-setup.exe
+            artifacts/AutoLoginUESTC-v0.4.1-windows-x64-setup.exe
             artifacts/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -112,7 +110,7 @@ jobs:
       - name: Download exact release candidates
         uses: actions/download-artifact@v4
         with:
-          name: AutoLoginUESTC-v0.4.0-windows-x64
+          name: AutoLoginUESTC-v0.4.1-windows-x64
           path: release-assets
 
       - name: Create or update Draft Release
@@ -120,9 +118,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view v0.4.0 >/dev/null 2>&1; then
-            gh release upload v0.4.0 release-assets/* --clobber
-            gh release edit v0.4.0 --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.0"
+          setup_asset='release-assets/AutoLoginUESTC-v0.4.1-windows-x64-setup.exe'
+          sums_asset='release-assets/SHA256SUMS.txt'
+          test -f "$setup_asset"
+          test -f "$sums_asset"
+          test "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 2
+          release_notes='修复安装路径与开机任务校验不一致的问题。安装器固定安装到 C:\Program Files\AutoLoginUESTC，公开附件仅包含安装器和 SHA-256 校验文件。'
+          if gh release view v0.4.1 >/dev/null 2>&1; then
+            gh release upload v0.4.1 "$setup_asset" "$sums_asset" --clobber
+            gh release edit v0.4.1 --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.1" --notes "$release_notes"
           else
-            gh release create v0.4.0 release-assets/* --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.0" --notes "Unsigned Windows 11 x64 acceptance candidate. Do not publish until both physical-PC acceptance gates pass."
+            gh release create v0.4.1 "$setup_asset" "$sums_asset" --draft --target "${GITHUB_SHA}" --title "AutoLoginUESTC v0.4.1" --notes "$release_notes"
           fi

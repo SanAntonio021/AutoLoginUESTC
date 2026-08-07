@@ -37,7 +37,7 @@ if ($compilerText -notmatch $versionPattern) {
 }
 if ($compilerExitCode -ne 0) { throw 'Inno Setup build failed' }
 
-$installer = Get-ChildItem -LiteralPath $OutputRoot -Filter 'AutoLoginUESTC-v0.4.0-windows-x64-setup.exe' |
+$installer = Get-ChildItem -LiteralPath $OutputRoot -Filter 'AutoLoginUESTC-v0.4.1-windows-x64-setup.exe' |
     Select-Object -First 1
 if (-not $installer) { throw 'Installer output was not found' }
 $artifactRoot = Join-Path $projectRoot 'artifacts'
@@ -45,8 +45,7 @@ New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
 Copy-Item -LiteralPath $installer.FullName -Destination $artifactRoot -Force
 
 $expectedArtifacts = @(
-    (Join-Path $artifactRoot 'AutoLoginUESTC-v0.4.0-windows-x64.zip'),
-    (Join-Path $artifactRoot 'AutoLoginUESTC-v0.4.0-windows-x64-setup.exe')
+    (Join-Path $artifactRoot 'AutoLoginUESTC-v0.4.1-windows-x64-setup.exe')
 )
 $artifacts = foreach ($path in $expectedArtifacts) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {

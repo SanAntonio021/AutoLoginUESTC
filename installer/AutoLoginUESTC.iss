@@ -1,5 +1,5 @@
 #define MyAppName "AutoLoginUESTC"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "0.4.1"
 #define MyAppPublisher "AutoLoginUESTC contributors"
 #define MyAppExeName "AutoLoginUESTC.exe"
 
@@ -17,7 +17,9 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\AutoLoginUESTC
 DefaultGroupName=AutoLoginUESTC
+DisableDirPage=yes
 DisableProgramGroupPage=yes
+UsePreviousAppDir=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -32,9 +34,9 @@ RestartApplications=no
 LicenseFile=..\LICENSE
 UninstallDisplayName=AutoLoginUESTC {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=0.4.0.0
+VersionInfoVersion=0.4.1.0
 VersionInfoProductName=AutoLoginUESTC
-VersionInfoProductVersion=0.4.0
+VersionInfoProductVersion=0.4.1
 VersionInfoDescription=AutoLoginUESTC Windows 11 x64 installer
 
 [Dirs]
@@ -65,6 +67,21 @@ begin
   Result := ExpandConstant('{commonappdata}\AutoLoginUESTC\config.json');
 end;
 
+function FixedInstallDir(): String;
+begin
+  Result := RemoveBackslashUnlessRoot(
+    ExpandConstant('{autopf}\AutoLoginUESTC')
+  );
+end;
+
+function UsesFixedInstallDir(): Boolean;
+begin
+  Result := CompareText(
+    RemoveBackslashUnlessRoot(ExpandConstant('{app}')),
+    FixedInstallDir()
+  ) = 0;
+end;
+
 function RunCli(const Arguments: String; var ResultCode: Integer): Boolean;
 begin
   Result := Exec(
@@ -83,6 +100,12 @@ var
 begin
   Result := '';
   RestoreMonitorAfterUpgrade := False;
+  if not UsesFixedInstallDir() then
+  begin
+    Result := 'AutoLoginUESTC 只能安装到 ' + FixedInstallDir() +
+      '。请重新运行安装程序，不要使用 /DIR 更改安装目录。';
+    exit;
+  end;
   if FileExists(CliPath()) then
   begin
     if RunCli('startup status', ResultCode) and (ResultCode = 0) then

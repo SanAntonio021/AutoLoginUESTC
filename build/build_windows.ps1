@@ -7,7 +7,6 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $distRoot = Join-Path $projectRoot 'dist'
 $workRoot = Join-Path $projectRoot 'build\pyinstaller'
-$artifactRoot = Join-Path $projectRoot 'artifacts'
 $bundleRoot = Join-Path $distRoot 'AutoLoginUESTC'
 
 $pythonPath = (
@@ -42,7 +41,6 @@ if ($Clean) {
 
 New-Item -ItemType Directory -Path $distRoot -Force | Out-Null
 New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
-New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
 
 Push-Location $projectRoot
 try {
@@ -51,13 +49,7 @@ try {
     & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File '.\build\verify_build.ps1' -BundleRoot $bundleRoot
     if ($LASTEXITCODE -ne 0) { throw 'Standalone build verification failed' }
 
-    $archive = Join-Path $artifactRoot 'AutoLoginUESTC-v0.4.0-windows-x64.zip'
-    if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
-    Compress-Archive -LiteralPath $bundleRoot -DestinationPath $archive -CompressionLevel Optimal
-    Get-FileHash -LiteralPath $archive -Algorithm SHA256 |
-        ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($archive))" } |
-        Set-Content -LiteralPath (Join-Path $artifactRoot 'SHA256SUMS.txt') -Encoding ascii
-    Write-Host "Built: $archive"
+    Write-Host "Built bundle: $bundleRoot"
 }
 finally {
     Pop-Location

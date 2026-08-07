@@ -31,7 +31,7 @@ from typing import Any
 from urllib import error, parse, request
 
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 CUSTOM_BASE64_ALPHABET = (
     "LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA"
 )
