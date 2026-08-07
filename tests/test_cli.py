@@ -224,6 +224,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("$cleanupOutput = @(& $cli", smoke_test)
         self.assertIn("$cleanupExitCode = $LASTEXITCODE", smoke_test)
         self.assertIn("left the machine data directory", smoke_test)
+        self.assertIn("Get-ChildItem -LiteralPath $install -Force", smoke_test)
+        self.assertIn("left entries in fixed install directory", smoke_test)
 
 
 if __name__ == "__main__":

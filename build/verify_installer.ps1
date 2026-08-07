@@ -118,7 +118,11 @@ Invoke-SmokeProcess -Name 'silent uninstall' -FilePath $uninstaller -ArgumentLis
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 )
 if (Test-Path -LiteralPath $cli) { throw 'Installed CLI remained after uninstall' }
-if (Test-Path -LiteralPath $install) { throw 'Fixed install directory remained after uninstall' }
+$remainingInstallEntries = @(Get-ChildItem -LiteralPath $install -Force -ErrorAction SilentlyContinue)
+if ($remainingInstallEntries.Count -gt 0) {
+    $remainingInstallPaths = $remainingInstallEntries | ForEach-Object { $_.FullName }
+    throw "Silent uninstall left entries in fixed install directory: $($remainingInstallPaths -join '; ')"
+}
 if (Test-Path -LiteralPath $dataRoot) { throw 'Silent uninstall left machine data' }
 if (Get-ScheduledTask -TaskPath '\AutoLoginUESTC\' -ErrorAction SilentlyContinue) {
     throw 'Silent uninstall left an AutoLoginUESTC task'
