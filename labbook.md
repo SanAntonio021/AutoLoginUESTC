@@ -351,13 +351,27 @@
 - Result: [River Side 话题 22914](https://river-side.cc/t/topic/22914) 已发布，登录态下可见、未隐藏、未删除，同名搜索只命中这一条。
 - Visibility: 未登录访问返回 404，因此对外只表述为“站内登录成员可见”，不表述为匿名公开可见。
 
+### 2026-08-14 - 修复 Mihomo TUN 与校园门户的启动期冲突
+
+- Intent: 解释重启后 AutoLoginUESTC 延迟恢复，并让校园认证门户在 Mihomo 尚未就绪时仍可直连。
+- Evidence: v0.4.0 客户端显式使用空的 `ProxyHandler`，不继承 Windows HTTP 代理；启动期失败流量实际被 Mihomo `auto-route` 的 TUN 接管，监控随后按 15、30、60、120、240、300 秒退避。
+- Action: 在当前启用的“良心云” profile 的 merge 增强文件中加入 `tun.route-exclude-address: [10.253.0.235/32]`，重启 Clash Verge 使生成配置更新；以管理员权限重新注册并校验 `\AutoLoginUESTC\Monitor`，运行 `startup status` 和 `startup self-test`。
+- Verification: `clash-verge.yaml` 与 `clash-verge-check.yaml` 均包含排除项；`Find-NetRoute` 将 `10.253.0.235` 解析到物理“以太网”而非 Mihomo 虚拟网卡；SYSTEM 自检通过，未执行注销或断网。
+- Boundary: 没有任务审计证据，无法确认任务此前是否被系统更新或其他进程删除；普通权限的任务查询不能作为删除证据。
+
+### 2026-08-18 - 真实重启后自动恢复通过
+
+- Preconditions: 未手动打开 AutoLoginUESTC；开机任务已通过管理员合同校验，门户排除项已进入两份生成配置。
+- Result: 用户确认 Windows 重启后等待一段时间，校园网自动恢复；当前管理员 `startup status` 返回成功，门户地址仍经物理以太网路由，生成配置仍保留 `10.253.0.235/32`。
+- Interpretation: “开机任务 + 门户绕过 Mihomo TUN + 自动认证”端到端验收通过。正常等待由任务的 30 秒启动延迟以及 Windows 网卡/门户就绪时间共同决定，不再依赖 Mihomo 核心先启动。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-`v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。当前版本通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。这两项实体机恢复结论来自 v0.4.0，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
+`v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。当前版本通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。2026-08-14 另在当前 Clash Verge profile 中为校园门户加入 TUN 排除项，2026-08-18 重启后未手动启动客户端且校园网自动恢复，说明本机部署的 TUN 绕行修复已通过端到端验收。这些实体机结论来自 v0.4.0 及本机部署记录，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
 
 ## Open Issues
 
