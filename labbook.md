@@ -393,13 +393,19 @@ v0.7.1 本地安装完成。主窗口显示网络顺序，点击行展开账号�
 
 随后核实，当前使用的 Wi-Fi 能上网时，程序仍按列表顺序尝试恢复排在前面的另一条 Wi-Fi。该网络不可用，一次切换约 19 秒后才回到原网络。将常用的 5 GHz 网络移到另一条 Wi-Fi 之前，并保留有线第一和自动切换。保存后观察 228 秒，Windows 未记录无线断开或尝试连接低优先级网络，44 次状态采样均显示两条线路可用，Clash 仍走有线。此结果仅覆盖本机这段观察时间。
 
+### 2026-12-28 - v0.7.1 公开发布
+
+[GitHub Release](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1) 对应提交 `b2f958a`。[Windows 构建记录](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52309854900) 包含安全扫描、单元测试、打包、安装和卸载验证。发布的安装包和校验文件均取自该次构建，GitHub 附件摘要与下载的构建产物一致，两个下载入口均返回 HTTP 200。安装包 SHA-256 为 `7c7ffbe86e69022fddc2ec359c54b5f8a177b6668644ff596c809d2acec7fd94`。本机升级测试使用相同版本的本地构建，安装包与 GitHub 产物并非同一文件。
+
+[清水河畔原帖](https://bbs.uestc.edu.cn/forum.php?mod=viewthread&tid=2478059) 和 [River Side 原帖](https://river-side.cc/t/topic/22914) 均已更新标题和首帖，保留原有讨论。登录后从两个旧链接重新打开，均可看到 v0.7.1 正文和新版下载链接。清水河畔保留了标明版本的旧图。River Side 是校友社区，查看帖子需要登录。
+
 ## Key Figures
 
 无。
 
 ## Current Best State
 
-v0.7.1 的本机测试结果见上方记录。以下为上次公开发布时的验收结果。
+当前公开版本为 [v0.7.1](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1)，本机测试结果和安装包校验值见上方记录。以下为上次公开发布时的验收结果。
 
 `v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。v0.4.1 通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。这两项实体机恢复结论来自 v0.4.0，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
 
