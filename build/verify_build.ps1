@@ -24,7 +24,7 @@ if (Get-ChildItem -LiteralPath $bundle -Recurse -Filter '*.py') {
 }
 
 $version = & $cli --version
-if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.7.1') {
+if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.8.0') {
     throw "CLI version smoke test failed: $version"
 }
 $help = & $cli --help
@@ -42,7 +42,7 @@ if ($statusExit -notin @(0, 3) -or $null -eq $status.exists -or $status.side_eff
 
 $guiVersion = (Get-Item -LiteralPath $gui).VersionInfo.ProductVersion
 $cliVersion = (Get-Item -LiteralPath $cli).VersionInfo.ProductVersion
-if ($guiVersion -notlike '0.7.1*' -or $cliVersion -notlike '0.7.1*') {
+if ($guiVersion -notlike '0.8.0*' -or $cliVersion -notlike '0.8.0*') {
     throw "Windows version resources are invalid: GUI=$guiVersion CLI=$cliVersion"
 }
 

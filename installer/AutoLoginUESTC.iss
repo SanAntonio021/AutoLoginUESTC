@@ -1,5 +1,5 @@
 ﻿#define MyAppName "AutoLoginUESTC"
-#define MyAppVersion "0.7.1"
+#define MyAppVersion "0.8.0"
 #define MyAppPublisher "AutoLoginUESTC contributors"
 #define MyAppExeName "AutoLoginUESTC.exe"
 
@@ -34,9 +34,9 @@ RestartApplications=no
 LicenseFile=..\LICENSE
 UninstallDisplayName=AutoLoginUESTC {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=0.7.1.0
+VersionInfoVersion=0.8.0.0
 VersionInfoProductName=AutoLoginUESTC
-VersionInfoProductVersion=0.7.1
+VersionInfoProductVersion=0.8.0
 VersionInfoDescription=AutoLoginUESTC Windows 11 x64 installer
 
 [Dirs]

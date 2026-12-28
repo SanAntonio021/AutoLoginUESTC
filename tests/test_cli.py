@@ -190,10 +190,10 @@ class CliTests(unittest.TestCase):
         installer = (PROJECT_ROOT / "installer" / "AutoLoginUESTC.iss").read_text(
             encoding="utf-8"
         )
-        self.assertEqual(app.APP_VERSION, "0.7.1")
-        self.assertIn('#define MyAppVersion "0.7.1"', installer)
-        self.assertIn("AutoLoginUESTC-v0.7.1-windows-x64-setup.exe", workflow)
-        self.assertIn("AutoLoginUESTC-v0.7.1-windows-x64-setup.exe", build_installer)
+        self.assertEqual(app.APP_VERSION, "0.8.0")
+        self.assertIn('#define MyAppVersion "0.8.0"', installer)
+        self.assertIn("AutoLoginUESTC-v0.8.0-windows-x64-setup.exe", workflow)
+        self.assertIn("AutoLoginUESTC-v0.8.0-windows-x64-setup.exe", build_installer)
         self.assertNotIn("windows-x64.zip", workflow)
         self.assertNotIn("windows-x64.zip", build_installer)
         self.assertNotIn("Compress-Archive", build_windows)

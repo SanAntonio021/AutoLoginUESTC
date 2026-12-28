@@ -1,0 +1,19 @@
+[Unit]
+Description=AutoLoginUESTC campus network monitor
+After=network.target
+
+[Service]
+DynamicUser=yes
+LoadCredentialEncrypted=campus:/etc/autologinuestc/campus.cred
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/autologinuestc/autologinuestc_unix.py monitor
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

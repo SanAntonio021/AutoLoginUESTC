@@ -89,7 +89,7 @@ try {
     $env:PYTHONHOME = Join-Path ([System.IO.Path]::GetTempPath()) 'AutoLoginUESTC-python-not-installed'
     Write-Host 'Smoke stage: standalone CLI without Python on PATH'
     $version = & $cli --version
-    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.7.1') {
+    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.8.0') {
         throw "Installed standalone CLI failed without Python on PATH: $version"
     }
     Write-Host 'Smoke stage passed: standalone CLI without Python on PATH'
