@@ -74,9 +74,26 @@ cli_exe = EXE(
     uac_admin=False,
 )
 
+wifi_analysis = Analysis([str(project_root / "autologinuestc_wifi.py")], **common)
+wifi_exe = EXE(
+    PYZ(wifi_analysis.pure),
+    wifi_analysis.scripts,
+    [],
+    exclude_binaries=True,
+    name="AutoLoginUESTC-WiFi",
+    console=False,
+    upx=False,
+    target_arch="x86_64",
+    version=version_file,
+    uac_admin=False,
+)
+
 bundle = COLLECT(
     gui_exe,
     cli_exe,
+    wifi_exe,
+    wifi_analysis.binaries,
+    wifi_analysis.datas,
     gui_analysis.binaries,
     gui_analysis.datas,
     cli_analysis.binaries,

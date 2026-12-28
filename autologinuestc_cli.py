@@ -102,6 +102,14 @@ def build_parser(default_config: Path | None = None) -> argparse.ArgumentParser:
     )
     delete_credentials.add_argument("--yes", action="store_true")
 
+    wifi = subparsers.add_parser("wifi-add-current", help="Allow the connected Wi-Fi for the saved account")
+    wifi.add_argument("--current", required=True, help="Expected connected Windows profile name")
+    wifi.add_argument("--existing", required=True, help="Original authorized Wi-Fi name")
+
+    backups = subparsers.add_parser("wifi-enable-backups", help="Enable two existing authorized profiles")
+    backups.add_argument("--preferred", required=True)
+    backups.add_argument("--fallback", required=True)
+
     startup = subparsers.add_parser("startup", help="Manage protected startup task")
     startup_commands = startup.add_subparsers(dest="startup_command", required=True)
     startup_commands.add_parser("install", help="Install the SYSTEM monitor task")
@@ -194,6 +202,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "startup":
             return _run_startup(args, config_path)
 
+        if args.command == "wifi-enable-backups":
+            from autologinuestc_dual import enable_backups
+            enable_backups(config_path, args.preferred, args.fallback)
+            print_json({"ok": True, "automatic": True})
+            return 0
+        if args.command == "wifi-add-current":
+            from autologinuestc_dual import add_current_wifi
+            names = add_current_wifi(config_path, args.current, args.existing)
+            print_json({"ok": True, "network_count": len(names)})
+            return 0
+
         config = _load_config(config_path, args.command)
         store = CredentialStore(config_path.parent / config.credential_file)
         client = SrunClient(config)
@@ -226,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
                     raise CredentialError("Machine-scope credentials are required")
             state_store = StateStore(config_path.parent / "state.json")
             with GlobalMutex():
+                if args.system:
+                    from autologinuestc_dual import run_system_monitor
+                    return run_system_monitor(config, store, logger)
                 try:
                     client.discover()
                 except PortalError:

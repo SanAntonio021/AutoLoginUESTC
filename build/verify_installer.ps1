@@ -73,9 +73,10 @@ Invoke-SmokeProcess `
     -ArgumentList $commonSetupArguments
 
 $cli = Join-Path $install 'AutoLoginUESTC-CLI.exe'
+$wifi = Join-Path $install 'AutoLoginUESTC-WiFi.exe'
 $gui = Join-Path $install 'AutoLoginUESTC.exe'
 $uninstaller = Join-Path $install 'unins000.exe'
-foreach ($path in @($cli, $gui, $uninstaller)) {
+foreach ($path in @($cli, $gui, $wifi, $uninstaller)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Installed file missing: $path"
     }
@@ -88,7 +89,7 @@ try {
     $env:PYTHONHOME = Join-Path ([System.IO.Path]::GetTempPath()) 'AutoLoginUESTC-python-not-installed'
     Write-Host 'Smoke stage: standalone CLI without Python on PATH'
     $version = & $cli --version
-    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.4.1') {
+    if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.7.1') {
         throw "Installed standalone CLI failed without Python on PATH: $version"
     }
     Write-Host 'Smoke stage passed: standalone CLI without Python on PATH'

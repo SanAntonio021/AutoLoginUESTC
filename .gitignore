@@ -1,5 +1,8 @@
 credentials.dpapi
 credentials.dpapi.tmp
+wifi.dpapi
+wifi.dpapi.tmp
+wifi-state.json
 logs/
 __pycache__/
 *.pyc
@@ -10,3 +13,4 @@ dist/
 artifacts/
 build/pyinstaller/
 installer/output/
+*.baiduyun.uploading.cfg

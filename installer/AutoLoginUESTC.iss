@@ -1,5 +1,5 @@
-#define MyAppName "AutoLoginUESTC"
-#define MyAppVersion "0.4.1"
+﻿#define MyAppName "AutoLoginUESTC"
+#define MyAppVersion "0.7.1"
 #define MyAppPublisher "AutoLoginUESTC contributors"
 #define MyAppExeName "AutoLoginUESTC.exe"
 
@@ -34,9 +34,9 @@ RestartApplications=no
 LicenseFile=..\LICENSE
 UninstallDisplayName=AutoLoginUESTC {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=0.4.1.0
+VersionInfoVersion=0.7.1.0
 VersionInfoProductName=AutoLoginUESTC
-VersionInfoProductVersion=0.4.1
+VersionInfoProductVersion=0.7.1
 VersionInfoDescription=AutoLoginUESTC Windows 11 x64 installer
 
 [Dirs]
@@ -48,6 +48,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{autoprograms}\AutoLoginUESTC"; Filename: "{app}\AutoLoginUESTC.exe"
 Name: "{autoprograms}\AutoLoginUESTC CLI"; Filename: "{app}\AutoLoginUESTC-CLI.exe"
+Name: "{autoprograms}\AutoLoginUESTC Wi-Fi 登录"; Filename: "{app}\AutoLoginUESTC-WiFi.exe"
+
+[InstallDelete]
+Type: files; Name: "{commonstartup}\AutoLoginUESTC Wi-Fi.lnk"
 
 [Run]
 Filename: "{app}\AutoLoginUESTC.exe"; Description: "打开首次配置向导"; Flags: postinstall nowait skipifsilent

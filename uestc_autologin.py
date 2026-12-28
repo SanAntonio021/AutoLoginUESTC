@@ -31,7 +31,7 @@ from typing import Any
 from urllib import error, parse, request
 
 
-APP_VERSION = "0.4.1"
+APP_VERSION = "0.7.1"
 CUSTOM_BASE64_ALPHABET = (
     "LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA"
 )
@@ -788,15 +788,28 @@ class CredentialStore:
     def __init__(self, path: Path):
         self.path = path
 
-    def save(self, username: str, password: str, scope: str) -> None:
+    def save(self, username: str, password: str, scope: str, *,
+             network: str = "", additional_networks: tuple[str, ...] = ()) -> None:
         if scope not in {"user", "machine"}:
             raise CredentialError("Credential scope must be user or machine")
         if not username.strip() or not password:
             raise CredentialError("Username and password cannot be empty")
         if len(username) > 512 or len(password) > 4096:
             raise CredentialError("Credential fields exceed the supported size")
+        record = {"version": 1, "username": username.strip(), "password": password}
+        if network:
+            record["network"] = network
+        if additional_networks:
+            if not network or any(not isinstance(n, str) or not n.strip() for n in additional_networks):
+                raise CredentialError("Invalid Wi-Fi network list")
+            record["additional_networks"] = list(dict.fromkeys(n for n in additional_networks if n != network))
+        self.write_record(record, scope)
+
+    def write_record(self, record: dict[str, Any], scope: str) -> None:
+        if scope not in {"user", "machine"}:
+            raise CredentialError("Credential scope must be user or machine")
         plaintext = json.dumps(
-            {"version": 1, "username": username.strip(), "password": password},
+            record,
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -835,6 +848,12 @@ class CredentialStore:
         return {"configured": True, "scope": scope}
 
     def load(self) -> tuple[str, str]:
+        username, password, networks = self.load_profile()
+        if networks:
+            raise CredentialError("Network-specific credentials require a bound client")
+        return username, password
+
+    def read_record(self) -> dict[str, Any]:
         content = self._read_content()
         if not content:
             raise CredentialError("Credentials are not configured")
@@ -847,13 +866,29 @@ class CredentialStore:
             payload = json.loads(plaintext.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise CredentialError("Decrypted credential data is invalid") from exc
+        if not isinstance(payload, dict):
+            raise CredentialError("Invalid credential record")
+        return payload
+
+    def load_profile(self) -> tuple[str, str, tuple[str, ...]]:
+        return self.parse_profile(self.read_record())
+
+    @staticmethod
+    def parse_profile(payload: dict[str, Any]) -> tuple[str, str, tuple[str, ...]]:
+        if not isinstance(payload.get("network", ""), str):
+            raise CredentialError("Credential profile is invalid")
         username = payload.get("username")
         password = payload.get("password")
         if payload.get("version") != 1:
             raise CredentialError("Credential version is unsupported")
         if not isinstance(username, str) or not isinstance(password, str):
             raise CredentialError("Credential fields are invalid")
-        return username, password
+        first = payload.get("network", "")
+        others = payload.get("additional_networks", [])
+        if (not isinstance(others, list) or (others and not first)
+                or any(not isinstance(n, str) or not n.strip() for n in others)):
+            raise CredentialError("Invalid Wi-Fi network list")
+        return username, password, tuple(dict.fromkeys([first, *others])) if first else ()
 
     def delete(self) -> None:
         try:
@@ -1011,6 +1046,7 @@ def run_monitor(
     state_callback: Any | None = None,
     sleep_fn: Any = time.sleep,
     max_cycles: int | None = None,
+    should_stop: Any | None = None,
 ) -> int:
     retry = client.config.retry_initial_seconds
     last_client_ip = ""
@@ -1019,6 +1055,8 @@ def run_monitor(
     if state_callback:
         state_callback(online=False, last_action="monitor_started", last_error="")
     while True:
+        if should_stop and should_stop():
+            return 0
         cycle_count += 1
         try:
             status = client.status()
@@ -1031,6 +1069,8 @@ def run_monitor(
                     return 0
                 sleep_fn(client.config.check_interval_seconds)
                 continue
+            if should_stop and should_stop():
+                return 0
             username, password = store.load()
             logger.warning("Portal reports offline; attempting login")
             if state_callback:

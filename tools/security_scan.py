@@ -13,6 +13,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_FILENAMES = {
     "credentials.dpapi",
+    "wifi.dpapi",
+    "wifi.dpapi.tmp",
+    "wifi-state.json",
     "autologin.log",
     "state.json",
 }

@@ -60,6 +60,11 @@ STATE_KEYS = (
 )
 ALLOWED_ACTIONS = {
     "",
+    "other_network",
+    "switching",
+    "no_internet",
+    "internet_only",
+    "waiting_for_link",
     "monitor_started",
     "online",
     "login_attempt",
@@ -859,7 +864,7 @@ def cleanup_data(data_root: Path, keep_credentials: bool) -> None:
     if not data_root.exists():
         return
     if keep_credentials:
-        keep = {"config.json", "credentials.dpapi"}
+        keep = {"config.json", "credentials.dpapi", "wifi.dpapi"}
         try:
             keep.add(AppConfig.load(data_root / "config.json").credential_file)
         except ConfigError:

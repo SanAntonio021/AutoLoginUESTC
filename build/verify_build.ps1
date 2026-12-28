@@ -9,8 +9,9 @@ $bundle = [System.IO.Path]::GetFullPath($BundleRoot)
 $gui = Join-Path $bundle 'AutoLoginUESTC.exe'
 $cli = Join-Path $bundle 'AutoLoginUESTC-CLI.exe'
 
+$wifi = Join-Path $bundle 'AutoLoginUESTC-WiFi.exe'
 $internal = Join-Path $bundle '_internal'
-foreach ($required in @($gui, $cli, (Join-Path $internal 'config.json'))) {
+foreach ($required in @($gui, $cli, $wifi, (Join-Path $internal 'config.json'))) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         throw "Missing build output: $required"
     }
@@ -23,7 +24,7 @@ if (Get-ChildItem -LiteralPath $bundle -Recurse -Filter '*.py') {
 }
 
 $version = & $cli --version
-if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.4.1') {
+if ($LASTEXITCODE -ne 0 -or $version.Trim() -ne '0.7.1') {
     throw "CLI version smoke test failed: $version"
 }
 $help = & $cli --help
@@ -41,7 +42,7 @@ if ($statusExit -notin @(0, 3) -or $null -eq $status.exists -or $status.side_eff
 
 $guiVersion = (Get-Item -LiteralPath $gui).VersionInfo.ProductVersion
 $cliVersion = (Get-Item -LiteralPath $cli).VersionInfo.ProductVersion
-if ($guiVersion -notlike '0.4.1*' -or $cliVersion -notlike '0.4.1*') {
+if ($guiVersion -notlike '0.7.1*' -or $cliVersion -notlike '0.7.1*') {
     throw "Windows version resources are invalid: GUI=$guiVersion CLI=$cliVersion"
 }
 

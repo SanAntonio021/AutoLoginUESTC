@@ -15,7 +15,7 @@ C:\ProgramData\AutoLoginUESTC\credentials.dpapi
 机器级 DPAPI 允许同一电脑上的主体调用解密，因此 ACL 是强制安全边界。整个私有目录
 关闭继承，只允许 SID `S-1-5-18`（SYSTEM）和 `S-1-5-32-544`
 （Administrators）完全访问。任务不会从 Git 仓库、下载目录或其他用户可写目录运行。
-v0.4.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录选择页、不复用旧
+v0.7.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录选择页、不复用旧
 自定义目录，并拒绝 `/DIR` 覆盖，避免运行时路径校验与安装结果不一致。
 
 源码兼容 CLI 的 `user` 范围绑定当前 Windows 用户和电脑，不用于 SYSTEM 开机任务。
@@ -28,7 +28,7 @@ v0.4.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录
 
 `discover`、`status`、`doctor` 和 `startup self-test` 不发送登录或注销请求。
 `self-test` 只读取状态，并用保存账号调用 challenge。`once` 和 `monitor` 仅在门户明确
-报告离线后读取凭据并登录。项目没有下线接口，也不修改网卡、路由、DNS 或代理。
+报告离线后读取凭据并登录。项目没有下线接口。启用自动切换后，程序可请求 Windows 连接列表中已保存的 Wi-Fi。程序不更改 Windows 默认路由、DNS 或系统代理。
 
 ## Startup task
 
@@ -38,6 +38,16 @@ v0.4.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录
 
 `startup self-test` 在需要时创建随机命名的短期 SYSTEM 任务；结果只含布尔值和脱敏
 错误码，读取后删除任务和临时结果文件。
+
+## 双账号隔离
+
+Wi-Fi 账号、密码和绑定的 Windows 网络名称由机器级 DPAPI 一同加密，保存到与有线凭据同一受保护目录下的 `wifi.dpapi`。只允许管理员和 SYSTEM 访问该目录。网络名称用于选择配置，门户身份仍由固定的 HTTPS 域名和 TLS 证书校验确认。双网卡监控为每条线路建立独立客户端，不将无线账号交给默认路由或浏览器。
+
+## 手动 Wi-Fi 登录窗口
+
+手动入口在用户会话中运行，拒绝以 SYSTEM 身份打开浏览器。联网探测不跟随 HTTP 重定向，只从符合学校地址及路径格式的跳转中提取数字控制器编号。程序使用固定的学校 HTTPS 主机验证登录表单，不向页面传递原始重定向参数。
+
+独立 Edge 窗口使用专用用户目录和 InPrivate 模式。仅该进程使用独立的联网设置。运行期间，本机回环端口将加密连接转往已验证的门户地址的 443 端口，出口绑定原无线接口。程序不解密 TLS，也不读取用户浏览器的 Cookie 或表单内容。窗口进程退出后停止监听。
 
 ## State, logs, and reports
 
@@ -49,11 +59,11 @@ v0.4.1 的安装器固定使用 `C:\Program Files\AutoLoginUESTC`，隐藏目录
 
 ## Unsigned release
 
-`v0.4.1` 不进行代码签名。Windows SmartScreen 可能显示“未知发布者”。必须从本
+`v0.7.1` 不进行代码签名。Windows SmartScreen 可能显示“未知发布者”。必须从本
 Fork 的 Draft/正式 Release 下载，并按 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对
 SHA-256；不要关闭 SmartScreen，也不要使用来源不明的重打包安装器。
 
 ## Vulnerability reports
 
 优先使用仓库 Security 页面私下报告。若不可用，只提交最小脱敏描述。禁止上传
-`credentials.dpapi`、账号、密码、客户端 IP、浏览器资料或完整门户响应。
+`credentials.dpapi`、`wifi.dpapi`、加密备份、账号、密码、客户端 IP、浏览器资料或完整门户响应。
