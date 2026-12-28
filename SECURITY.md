@@ -1,6 +1,14 @@
 # Security
 
-## Credential boundary
+## Linux 和 macOS 源码版
+
+Linux 安装时通过终端隐藏输入，用管道交给 systemd-creds 以本机密钥加密。磁盘保存的是 `/etc/autologinuestc/campus.cred`，仅 root 可读。系统服务使用动态用户，运行时从 systemd 的凭据目录读取。拥有 root 权限或同时拿到本机密钥和密文的人可以解密。
+
+Mac 通过 Security.framework 将账号和密码保存在当前用户登录钥匙串。后台由登录用户的 Python 解释器运行。使用可信的 Python 和源码，钥匙串授权可能适用于同一解释器运行的其他脚本。账号不会写入 LaunchAgent 配置。
+
+两者固定使用学校 HTTPS 入口。只有明确报告未登录时才读取账号。日志只写状态，不写认证响应。请勿将账号、密码、完整日志或认证截图发到公开 Issues。
+
+## Windows credential boundary
 
 安装版只在已提权的 Tkinter 向导中接收密码。密码不会作为命令行参数、环境变量、临时
 文件或进程间消息传递。项目不读取浏览器密码数据库、Cookie、LocalStorage 或保存的

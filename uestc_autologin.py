@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local UESTC SRun auto-login client for Windows.
+"""Shared UESTC SRun client and Windows command-line entry point.
 
 No logout operation is implemented. The status and doctor commands never send
 credentials or login requests.

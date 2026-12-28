@@ -111,6 +111,17 @@ class InstallTests(unittest.TestCase):
         self.assertIn("DynamicUser=yes", unit)
         self.assertIn("RestartPreventExitStatus=2", unit)
 
+    def test_mac_status_distinguishes_loaded_from_running(self):
+        with patch.object(os, "getuid", return_value=501, create=True), \
+                patch.object(mac.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"\tstate = not running\n"
+            self.assertIn("未运行", mac.agent_status())
+            run.return_value.stdout = b"\tstate = running\n"
+            self.assertIn("正在运行", mac.agent_status())
+            run.return_value.returncode = 1
+            self.assertIn("未加载", mac.agent_status())
+
     def test_mac_install_and_remove(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(mac, "PLIST", Path(directory) / "agent.plist"), \

@@ -115,15 +115,15 @@ def monitor(client, load=read_account, sleep=time.sleep) -> int:
 
 def atomic_write(path: Path, content: bytes, mode: int = 0o600) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-        temp = Path(stream.name)
-        try:
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
             stream.write(content)
-            stream.close()
-            temp.chmod(mode)
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
+        temp.chmod(mode)
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def linux_install() -> None:
@@ -131,6 +131,7 @@ def linux_install() -> None:
         raise CredentialError("请在交互终端中用 sudo 运行 install。")
     if not Path("/run/systemd/system").is_dir() or not Path("/usr/bin/systemd-creds").exists():
         raise CredentialError("需要运行 systemd 250 或更高版本，且已安装 systemd-creds。")
+    unit = (ROOT / UNIT).read_bytes()
     with warnings.catch_warnings():
         warnings.simplefilter("error", category=UserWarning)
         account = encode_account(getpass("校园网账号（输入隐藏）："), getpass("密码："), getpass("确认密码："))
@@ -145,7 +146,7 @@ def linux_install() -> None:
     for name in ("uestc_autologin.py", "autologinuestc_unix.py"):
         atomic_write(LINUX_HOME / name, (ROOT / name).read_bytes(), 0o644)
     atomic_write(CREDENTIAL, encrypted)
-    atomic_write(Path("/etc/systemd/system") / UNIT, (ROOT / UNIT).read_bytes(), 0o644)
+    atomic_write(Path("/etc/systemd/system") / UNIT, unit, 0o644)
     for args in (["daemon-reload"], ["enable", UNIT], ["restart", UNIT]):
         subprocess.run(["/usr/bin/systemctl", *args], check=True)
     print("已启动并设置开机运行。查看后台状态请用 systemctl status " + UNIT)

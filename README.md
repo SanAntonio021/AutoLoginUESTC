@@ -1,11 +1,37 @@
 # AutoLoginUESTC
 
-适用于 Windows 11 x64 的成电校园网自动登录工具。支持开机自动登录、有线和 Wi-Fi 分别认证，以及多个 Wi-Fi 按优先级切换。
+电脑重启或校园网掉线后，AutoLoginUESTC 会检查成电校园网，发现需要认证时自动登录。
+
+**Windows 11 x64** 稳定版支持有线与 Wi-Fi 分别登录、多个 Wi-Fi 按优先级切换。**Linux 和 macOS** 可用 [v0.8.0 源码试用版](#linux-和-macos)，先支持默认线路的单账号登录。
 
 [下载 v0.7.1 安装包和校验文件](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1) · [安装说明](#安装) · [更新记录](CHANGELOG.md)
 
 本项目 Fork 自 [`b71db892/AutoLoginUESTC`](https://github.com/b71db892/AutoLoginUESTC)。
 保留原项目名称和登录算法，增加中文界面、Windows 安装程序和开机自动登录。
+
+## Linux 和 macOS
+
+[下载当前源码](https://github.com/SanAntonio021/AutoLoginUESTC/archive/refs/heads/main.zip)，解压后在终端进入源码目录。需要 Python 3.10 或更新版本，无需安装第三方 Python 包。校园网实机登录和断网恢复还待验证，第一次请在设备旁测试，保留其他远程访问方式。
+
+**Linux 服务器和 ARM64 板卡**需要 systemd 250 或更新版本及 `systemd-creds`，例如 Ubuntu 24.04、Debian 12。在可信的源码目录运行以下命令，按提示输入账号和两次密码。输入时不显示字符。
+
+```sh
+sudo /usr/bin/python3 -I -B autologinuestc_unix.py install
+```
+
+安装后立即启动，重启后无需登录桌面。用 `systemctl status autologinuestc.service` 查后台状态。修改账号或更新版本时重新运行安装命令。[暂停和卸载](docs/technical-details.md#linux-服务管理)
+
+**Mac** 请安装 [python.org 的 macOS 版 Python](https://www.python.org/downloads/macos/)，在终端运行下面的命令打开设置窗口，无需 sudo。
+
+```sh
+python3 -I -B autologinuestc_unix.py gui
+```
+
+填好账号和密码，点“保存并启用自动登录”。允许访问登录钥匙串后可以关闭窗口。以后每次登录 Mac 的桌面时自动启动，注销后停止。需要停用时在同一窗口点“停用并删除账号”。重启后停留在 FileVault 解锁页或系统登录界面时无法运行。
+
+两个系统都可用 `python3 -I -B autologinuestc_unix.py status` 只查校园网状态。适用于教学区 `aaa.uestc.edu.cn`，使用系统默认线路。只填学号时默认补上 `@dx-uestc`，其他后缀请填完整账号。请先让系统连上网线或 Wi-Fi。认证被拒绝时程序会暂停，请核对账号和同时在线设备数后重新启用。
+
+欢迎在 [GitHub Issues](https://github.com/SanAntonio021/AutoLoginUESTC/issues) 反馈系统版本、设备型号、联网方式和故障现象。请勿上传账号、密码、认证页面或完整日志。
 
 ## 为什么需要它
 
@@ -21,7 +47,7 @@ AutoLoginUESTC 会在 Windows 开机后检查校园网。校园网还没登录�
 登录”。也有成电用户记录了寒假远程使用教研室电脑时，怎样设置开机自动连接校园网。
 详细资料见[为什么需要自动登录](docs/background.md)。
 
-## 设置有线和备用 Wi-Fi
+## Windows 设置有线和备用 Wi-Fi
 
 1. 首次打开时先保存有线主账号。连接校园 Wi-Fi 后点右上角“＋”，核对网络名，输入另一个学号和两次密码，再点“添加”。运营商后缀不同请填完整账号。
 2. 添加其他 Wi-Fi 时，选择 Windows 已保存的网络。可选已有无线账号共用，也可选“填写或更改账号”单独设置。点击网络行可修改账号或移除 Wi-Fi。更新共用账号的密码会影响使用它的所有网络。
@@ -93,7 +119,7 @@ ToDesk 等远程软件需要提前安装，并设置为随 Windows 自动启动�
 - [v0.4.0 验收记录](ACCEPTANCE.md)：已经完成的实体机测试和后续兼容性检查。
 - [更新记录](CHANGELOG.md)：版本差异与发布范围。
 
-## 源码运行
+## Windows 源码运行
 
 保留原项目的命令行入口，供开发和审查使用：
 

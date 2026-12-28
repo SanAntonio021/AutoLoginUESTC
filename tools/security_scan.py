@@ -12,6 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_FILENAMES = {
+    "campus.cred",
     "credentials.dpapi",
     "wifi.dpapi",
     "wifi.dpapi.tmp",
@@ -26,6 +27,7 @@ TEXT_SUFFIXES = {
     ".md",
     ".ps1",
     ".py",
+    ".service",
     ".spec",
     ".txt",
     ".yml",

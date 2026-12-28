@@ -2,6 +2,26 @@
 
 这份文档保存 AutoLoginUESTC 的运行参数和开发命令。普通用户按照 README 安装即可。
 
+## Linux 服务管理
+
+用 `sudo systemctl disable --now autologinuestc.service` 暂停并关闭开机启动。用 `sudo systemctl enable --now autologinuestc.service` 恢复。出现认证被拒绝时，核对账号后重新运行安装命令。用 `sudo journalctl -u autologinuestc.service -n 20` 在本机查看最近的状态变化。
+
+彻底卸载时，先停用服务。确认下面是本工具安装的文件后，再删除程序和加密账号。请保留系统共用的凭据密钥。
+
+```sh
+sudo systemctl disable --now autologinuestc.service
+sudo rm /etc/systemd/system/autologinuestc.service /etc/autologinuestc/campus.cred
+sudo rm /usr/local/lib/autologinuestc/uestc_autologin.py /usr/local/lib/autologinuestc/autologinuestc_unix.py
+sudo rmdir /etc/autologinuestc /usr/local/lib/autologinuestc
+sudo systemctl daemon-reload
+```
+
+## macOS 登录项
+
+启用后，程序把三个 Python 模块复制到 `~/Library/Application Support/AutoLoginUESTC`，并在 `~/Library/LaunchAgents` 注册 `com.github.SanAntonio021.AutoLoginUESTC.plist`。不要移除运行时使用的 Python。更新 Python 或程序后重新打开新版设置窗口并保存。停用并删除账号后，可移除上面的程序目录。
+
+Linux 和 macOS 后台每 10 秒检查一次，网络错误时从 15 秒起逐步延长到 5 分钟。认证被拒绝时停止本次后台运行。当前使用教学区的 `ac_id=1`，不切换网络、不更改路由。
+
 ## 门户发现与登录
 
 程序访问 `https://aaa.uestc.edu.cn`，读取同源跳转、`CONFIG.acid`、客户端 IP 和认证

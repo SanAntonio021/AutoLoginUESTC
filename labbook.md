@@ -403,6 +403,12 @@ v0.7.1 本地安装完成。主窗口显示网络顺序，点击行展开账号�
 
 无。
 
+## v0.8.0 源码试用（2026-12-28）
+
+- Windows 本机 104 项单元测试通过。新增 13 项覆盖模拟认证、退避、拒绝后暂停、系统服务配置、凭据读写与登录项状态。
+- Linux x86-64、ARM64 的 [GitHub Actions 首轮检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52320702810) 已通过 systemd 服务文件验证与模拟凭据加解密。最终源码的各平台结果见 [跨平台检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/workflows/unix.yml)。
+- 未用真实校园网账号运行 Linux 和 macOS 版，未进行板卡断电重启、Mac 登录桌面或双网卡切换实测。Windows 稳定版未替换。
+
 ## Current Best State
 
 当前公开版本为 [v0.7.1](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1)，本机测试结果和安装包校验值见上方记录。以下为上次公开发布时的验收结果。

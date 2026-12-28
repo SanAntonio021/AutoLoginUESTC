@@ -84,6 +84,19 @@ def launch(*args: str, check: bool = True) -> bool:
     ).returncode == 0
 
 
+def agent_status() -> str:
+    # A loaded job can have exited after an authentication rejection.
+    result = subprocess.run(
+        ["/bin/launchctl", "print", f"gui/{os.getuid()}/{LABEL}"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+    )
+    if result.returncode:
+        return "登录项未加载，请重新启用。"
+    if b"state = running" in (line.strip() for line in result.stdout.splitlines()):
+        return "后台正在运行。"
+    return "后台未运行，请核对账号、钥匙串权限或设备数限制后重新启用。"
+
+
 def configure(account: bytes | None) -> str:
     domain = f"gui/{os.getuid()}"
     target = f"{domain}/{LABEL}"
@@ -164,8 +177,7 @@ def gui() -> int:
                 if action == "status":
                     text = status_text(SrunClient(CONFIG))
                     if PLIST.exists():
-                        active = launch("print", f"gui/{os.getuid()}/{LABEL}", check=False)
-                        text += "。已加载登录项。" if active else "。登录项未加载，请重新启用。"
+                        text += "。" + agent_status()
                 else:
                     text = configure(account)
             except CredentialError as exc:
