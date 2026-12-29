@@ -1,23 +1,26 @@
-# AutoLoginUESTC 本地改造记录
+# AutoLoginUESTC 开发与验证记录
 
-## Goal
+## 当前验证结果
 
-把 `b71db892/AutoLoginUESTC` 改造成适配当前电子科技大学深澜认证接口的本地 Windows APP。
+[Windows v0.8.0](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.8.0) 已发布，对应提交 `e1a2f24`。[GitHub 构建](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52440467828)通过测试、打包、安装和卸载检查。正式安装包 SHA-256 为 `8668c18e600669ac47f0c41e0971af607929cf64e20daa12c2b425f9947d3af5`。下文两份同版本安装包来自本地构建，校验值仅适用于各自的文件。
 
-## Scope and Success Criteria
+[发布提交的跨平台检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52440467772)中，两种 Linux 和 Intel Mac 通过。Apple 芯片 Mac 三次均未分到机器，没有执行测试。[前一提交的 Apple 芯片 Mac 测试](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52322419689/job/161836169667)通过，当时的 Mac 代码与发布版相同。按平台选择测试和单独补测指定标签的方法见[测试与构建](docs/technical-details.md#测试与构建)。
+
+清水河畔的[原帖](https://bbs.uestc.edu.cn/forum.php?mod=viewthread&tid=2478059)和[假期帖](https://bbs.uestc.edu.cn/forum.php?mod=viewthread&tid=2513079)、River Side 的[原帖](https://river-side.cc/t/topic/22914)和[假期帖](https://river-side.cc/t/topic/38524)均已更新至 v0.8.0。River Side 是校友社区，查看需登录。
+
+## 待验证
+
+- Windows v0.8.0 在真实断网、唤醒和重启后的恢复，以及登录桌面前从外部设备连接 ToDesk。
+- Linux 和 macOS 在校园网内的实际登录与恢复，含无桌面板卡重启和 Mac 登录桌面后启动。
+- 宿舍宽带和其他教学区的联网兼容性，以及在第二台未安装 Python 的 Windows 11 x64 电脑上安装、卸载的结果。Windows 安装包尚未签名。
+
+## 初始目标与范围（2026-08-01）
 
 - Goal: 先完成本地 APP，不注销校园网，不创建开机任务，不写入真实密码。
 - Success signal: 离线测试通过；只读 `status` 和 `doctor` 能识别当前在线会话；代码不依赖全局 `requests`。
 - Stop condition: 任何步骤可能注销、重登、禁用网卡、修改计划任务或影响当前远程连接时立即停止。
 
-## Key Paths
-
-- Workspace root: repository root
-- Main script or entrypoint: `uestc_autologin.py`
-- Primary report: `labbook.md`
-- Artifact root: repository root
-
-## Working Log
+## 历史记录
 
 ### 2026-08-01 10:54 - Kickoff
 
@@ -399,40 +402,20 @@ v0.7.1 本地安装完成。主窗口显示网络顺序，点击行展开账号�
 
 [清水河畔原帖](https://bbs.uestc.edu.cn/forum.php?mod=viewthread&tid=2478059) 和 [River Side 原帖](https://river-side.cc/t/topic/22914) 均已更新标题和首帖，保留原有讨论。登录后从两个旧链接重新打开，均可看到 v0.7.1 正文和新版下载链接。清水河畔保留了标明版本的旧图。River Side 是校友社区，查看帖子需要登录。
 
-## Key Figures
-
-无。
-
-## v0.8.0 源码试用（2026-12-28）
+### v0.8.0 源码试用（2026-12-28）
 
 - Windows 本机 104 项单元测试通过。新增 13 项覆盖模拟认证、退避、拒绝后暂停、系统服务配置、凭据读写与登录项状态。
-- Linux x86-64、ARM64 的 [GitHub Actions 首轮检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52320702810) 已通过 systemd 服务文件验证与模拟凭据加解密。最终源码的各平台结果见 [跨平台检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/workflows/unix.yml)。
-- 未用真实校园网账号运行 Linux 和 macOS 版，未进行板卡断电重启、Mac 登录桌面或双网卡切换实测。Windows 稳定版未替换。
+- Linux x86-64、ARM64 的 [GitHub Actions 首轮检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52320702810) 已通过 systemd 服务文件验证与模拟凭据加解密。
+- 未用真实校园网账号运行 Linux 和 macOS 版，未进行板卡断电重启、Mac 登录桌面或双网卡切换实测。当时 Windows 稳定版仍为 v0.7.1。
 
-## v0.8.0 Windows 本机事件通知（2026-12-28）
+### v0.8.0 Windows 本机事件通知（2026-12-28）
 
-本机升级后，安装器重新注册了开机任务。确认任务配置有效后手动启动，SYSTEM 监控进程运行，两个状态文件均显示 v0.8.0、校园网在线。三个已安装程序与构建产物逐一校验一致。本地安装包 SHA-256 为 `ec53459fde3fb33eed7ba1a7fa4e3ca1457079403f33a22deb784035a606a40c`，未更新公开发布。
+本机升级后，安装器重新注册了开机任务。确认任务配置有效后手动启动，SYSTEM 监控进程运行，两个状态文件均显示 v0.8.0、校园网在线。三个已安装程序与构建产物逐一校验一致。本地安装包 SHA-256 为 `ec53459fde3fb33eed7ba1a7fa4e3ca1457079403f33a22deb784035a606a40c`，仅供本机验证。
 
 应用 107 项单元测试、静态安全扫描和切换脚本 15 项自测通过。TUN 开启、有线和无线同时在线时，脚本收到校园网状态通知并在本机时间 19:04:14 完成检查，下一轮于 19:05:15 由定时器触发，期间刷新本地状态未额外探测外网。未主动退出认证、断网或重启。新版断线接管、恢复切回只做了模拟验证。
 
-## v0.8.0 Windows 事件触发检查（2026-12-28）
+### v0.8.0 Windows 事件触发检查（2026-12-28）
 
 本地安装包 `AutoLoginUESTC-v0.8.0-windows-x64-events-setup.exe` 的 SHA-256 为 `3d9bd599cbc6626a96b3804b82baa84112821caa01b5ca12eef0dbe45a690284`，与上一份同版本安装包分开保存。三个已安装程序与构建产物一致。开机任务已恢复运行，有线和 Wi-Fi 均记录了 IPv4、网络配置、联网状态、系统唤醒和账号配置订阅，无线还订阅了 WLAN 连接事件。两条线路首次和第二次确认在线的间隔分别为 61 秒和 65 秒。这是本机一次稳定联网观测。
 
-113 项应用测试、静态安全扫描和 15 项配套脚本测试通过。在本地用 PowerShell 启动事件代替网络变化，两个程序均连续两次收到通知。另用临时测试目录验证账号文件变更能唤醒检查，状态写入不会触发检查。断线恢复、登录和优先级变化做了模拟测试，未实际重启、唤醒、切换网卡或退出校园网。没有更改 Linux 和 macOS 的监控方式，也没有发布新版。
-
-## Current Best State
-
-当前公开版本见 [GitHub Releases](https://github.com/SanAntonio021/AutoLoginUESTC/releases/latest)。上方记录了本机测试结果和本地安装包校验值。下方为历史版本的验收结果。
-
-`v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。v0.4.1 通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。这两项实体机恢复结论来自 v0.4.0，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
-
-## Open Issues
-
-- 尚未从外部设备直接验证 Windows 登录前的 ToDesk 远程连接。
-- 第二台无 Python Windows 11 x64 电脑尚未完成安装和卸载兼容性测试。
-- 安装器尚未配置数字签名，Windows 可能显示“未知发布者”。
-
-## Next Step
-
-收集其他教学区有线网络环境的使用反馈；后续版本继续验证新电脑安装、卸载和不同网络环境的兼容性。
+113 项应用测试、静态安全扫描和 15 项配套脚本测试通过。在本地用 PowerShell 启动事件代替网络变化，两个程序均连续两次收到通知。另用临时测试目录验证账号文件变更能唤醒检查，状态写入不会触发检查。断线恢复、登录和优先级变化做了模拟测试，未实际重启、唤醒、切换网卡或退出校园网。Linux 和 macOS 的监控方式未改动。
