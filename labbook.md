@@ -423,7 +423,7 @@ v0.7.1 本地安装完成。主窗口显示网络顺序，点击行展开账号�
 
 ## Current Best State
 
-当前公开版本为 [v0.7.1](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1)，本机测试结果和安装包校验值见上方记录。以下为上次公开发布时的验收结果。
+当前公开版本见 [GitHub Releases](https://github.com/SanAntonio021/AutoLoginUESTC/releases/latest)。上方记录了本机测试结果和本地安装包校验值。下方为历史版本的验收结果。
 
 `v0.4.1` 已正式发布，安装器固定使用 `C:\Program Files\AutoLoginUESTC`，手动附件只包含安装器和 `SHA256SUMS.txt`。v0.4.1 通过 56/56 单元测试、安全扫描、40 项 SHA-256 清单校验，以及 GitHub Actions 的构建、固定目录安装、独立 CLI、清理和卸载检查。机器级 DPAPI 凭据、SYSTEM 自检、开机任务合同与受保护 ACL 已通过本机检查；真实网页下线后，Session 0 Monitor 一次实测于 1.8 秒内恢复在线；真实重启后，后台任务约 46 秒启动并恢复校园网认证。这两项实体机恢复结论来自 v0.4.0，v0.4.1 未改动登录算法或后台任务合同。清水河畔和 River Side 均已发布用户帖。
 

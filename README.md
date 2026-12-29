@@ -4,14 +4,14 @@
 
 **Windows 11 x64** 稳定版支持有线与 Wi-Fi 分别登录、多个 Wi-Fi 按优先级切换。**Linux 和 macOS** 可用 [v0.8.0 源码试用版](#linux-和-macos)，先支持默认线路的单账号登录。
 
-[下载 v0.7.1 安装包和校验文件](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1) · [安装说明](#安装) · [更新记录](CHANGELOG.md)
+[下载 v0.8.0 安装包和校验文件](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.8.0) · [安装说明](#安装) · [更新记录](CHANGELOG.md)
 
 本项目 Fork 自 [`b71db892/AutoLoginUESTC`](https://github.com/b71db892/AutoLoginUESTC)。
 保留原项目名称和登录算法，增加中文界面、Windows 安装程序和开机自动登录。
 
 ## Linux 和 macOS
 
-[下载当前源码](https://github.com/SanAntonio021/AutoLoginUESTC/archive/refs/heads/main.zip)，解压后在终端进入源码目录。需要 Python 3.10 或更新版本，无需安装第三方 Python 包。校园网实机登录和断网恢复还待验证，第一次请在设备旁测试，保留其他远程访问方式。
+[下载 v0.8.0 源码](https://github.com/SanAntonio021/AutoLoginUESTC/archive/refs/tags/v0.8.0.zip)，解压后在终端进入源码目录。需要 Python 3.10 或更新版本，无需安装第三方 Python 包。校园网实机登录和断网恢复还待验证，第一次请在设备旁测试，保留其他远程访问方式。
 
 **Linux 服务器和 ARM64 板卡**需要 systemd 250 或更新版本及 `systemd-creds`，例如 Ubuntu 24.04、Debian 12。在可信的源码目录运行以下命令，按提示输入账号和两次密码。输入时不显示字符。
 
@@ -62,15 +62,15 @@ AutoLoginUESTC 会在 Windows 开机后检查校园网。校园网还没登录�
 
 ## 测试情况
 
-v0.7.1 通过 91 项单元测试。本机升级后，有线和无线分别确认校园网在线。调整两个 Wi-Fi 的顺序后，连续观察 228 秒，Windows 未记录无线断开或尝试连接低优先级网络。此次未主动断网或重启，双账号掉线后重新认证的流程用模拟测试验证。
+Windows 版通过 113 项本地测试。本机升级后，有线和 Wi-Fi 均已登录。网络稳定时，两次确认在线的间隔分别为 61 秒和 65 秒。断线恢复和切换使用模拟测试，未实际断网、重启或唤醒。Linux 和 macOS 仍待校园网实机验证。
 
 旧版 v0.4.0 的重启和掉线恢复实测见[验收记录](ACCEPTANCE.md)。
 
 ## 安装
 
-从 [v0.7.1 发布页](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1) 的 Assets 下载以下两个文件。
+从 [v0.8.0 发布页](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.8.0) 的 Assets 下载以下两个文件。
 
-- `AutoLoginUESTC-v0.7.1-windows-x64-setup.exe` 是 Windows 安装程序。
+- `AutoLoginUESTC-v0.8.0-windows-x64-setup.exe` 是 Windows 安装程序。
 - `SHA256SUMS.txt` 用来核对安装包是否完整。
 
 先按照 [`SMARTSCREEN.md`](SMARTSCREEN.md) 核对文件，再运行安装程序。安装器会固定
@@ -82,6 +82,8 @@ C:\Program Files\AutoLoginUESTC
 
 公开 Release 不提供可直接运行的 Windows ZIP。GitHub 自动生成的 “Source code (zip)” 和
 “Source code (tar.gz)” 是开源代码快照，不是 Windows 安装包。
+
+从旧版升级后，打开 AutoLoginUESTC。如果显示“后台任务未启动”，点“启用自动登录”即可，无需重新填写已保存的账号。
 
 ## 第一次使用
 
@@ -98,7 +100,7 @@ C:\Program Files\AutoLoginUESTC
 启用自动登录后，Windows 每次开机都会在后台启动检查任务。任务等待 30 秒，再检查
 校园网是否已经登录。发现掉线后，程序会自动登录。
 
-图形界面可以直接关闭，无需一直开着。Windows 稳定版 v0.7.1 在线时每 10 秒检查一次。当前源码中的 Windows 后台任务会在网卡连接变化、切换 Wi-Fi 或电脑唤醒时检查校园网。网络稳定时默认每分钟复查一次，不需要安装 Clash。
+图形界面可以直接关闭，无需一直开着。Windows 后台任务会在网卡连接变化、切换 Wi-Fi 或电脑唤醒时检查校园网。网络稳定时默认每分钟复查一次，不需要安装 Clash。
 
 ToDesk 等远程软件需要提前安装，并设置为随 Windows 自动启动。AutoLoginUESTC 负责
 恢复校园网，Windows 登录和远程软件继续使用电脑原有的设置。
