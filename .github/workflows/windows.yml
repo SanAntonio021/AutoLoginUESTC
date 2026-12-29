@@ -5,7 +5,20 @@ on:
     branches:
       - main
       - codex/windows-local-enhancement
+    paths-ignore: &non_windows
+      - .github/workflows/unix.yml
+      - .github/workflows/macos.yml
+      - autologinuestc.service
+      - autologinuestc_mac.py
+      - autologinuestc_unix.py
+      - tests/test_unix.py
+      - MANIFEST.sha256
+      - README.md
+      - CHANGELOG.md
+      - labbook.md
+      - docs/**
   pull_request:
+    paths-ignore: *non_windows
   workflow_dispatch:
     inputs:
       draft_release:

@@ -1,8 +1,16 @@
-name: Linux and macOS
+name: Linux
 on:
   push:
     branches: [main, cross-platform]
+    paths: &sources
+      - .github/workflows/unix.yml
+      - uestc_autologin.py
+      - autologinuestc_unix.py
+      - autologinuestc.service
+      - tests/test_uestc_autologin.py
+      - tests/test_unix.py
   pull_request:
+    paths: *sources
   workflow_dispatch:
 
 permissions:
@@ -13,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-26-intel]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -23,31 +31,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Scan tracked files
+        run: python tools/security_scan.py
       - name: Offline portal and service tests
         run: |
           python -I -B autologinuestc_unix.py --version
           python -B -m unittest discover -s tests -p 'test_uestc_autologin.py'
           python -B -m unittest discover -s tests -p 'test_unix.py'
       - name: Check systemd unit and synthetic encrypted credential
-        if: runner.os == 'Linux'
         run: |
           systemd-analyze verify ./autologinuestc.service
           printf 'synthetic' | sudo systemd-creds encrypt --with-key=host --name=campus - - |
             sudo systemd-creds decrypt --name=campus - - | grep -qx synthetic
           /usr/bin/python3 -I -B autologinuestc_unix.py --version
-      - name: Verify launchd plist and synthetic Keychain round trip
-        if: runner.os == 'macOS'
-        run: |
-          python -B - <<'PY'
-          import subprocess
-          import uuid
-          import autologinuestc_mac as mac
-          subprocess.run(["plutil", "-lint", "-"], input=mac.agent_data(), check=True)
-          service = ("AutoLoginUESTC.test." + uuid.uuid4().hex).encode()
-          try:
-              for raw in (b"demo", b"changed"):
-                  mac.keychain("write", raw, service)
-                  assert mac.keychain("read", service=service) == raw
-          finally:
-              mac.keychain("delete", service=service)
-          PY

@@ -1,0 +1,66 @@
+name: macOS
+on:
+  push:
+    branches: [main, cross-platform]
+    paths: &sources
+      - .github/workflows/macos.yml
+      - uestc_autologin.py
+      - autologinuestc_unix.py
+      - autologinuestc_mac.py
+      - tests/test_uestc_autologin.py
+      - tests/test_unix.py
+  pull_request:
+    paths: *sources
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Mac architecture to test
+        type: choice
+        options: [both, arm64, intel]
+        default: both
+      tag:
+        description: Optional release tag to check instead of the selected revision
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.architecture == 'arm64' && '["macos-15"]' || inputs.architecture == 'intel' && '["macos-26-intel"]' || '["macos-15","macos-26-intel"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Scan tracked files
+        run: python tools/security_scan.py
+      - name: Offline portal and service tests
+        run: |
+          python -I -B autologinuestc_unix.py --version
+          python -B -m unittest discover -s tests -p 'test_uestc_autologin.py'
+          python -B -m unittest discover -s tests -p 'test_unix.py'
+      - name: Verify launchd plist and synthetic Keychain round trip
+        run: |
+          python -B - <<'PY'
+          import subprocess
+          import uuid
+          import autologinuestc_mac as mac
+          subprocess.run(["plutil", "-lint", "-"], input=mac.agent_data(), check=True)
+          service = ("AutoLoginUESTC.test." + uuid.uuid4().hex).encode()
+          try:
+              for raw in (b"demo", b"changed"):
+                  mac.keychain("write", raw, service)
+                  assert mac.keychain("read", service=service) == raw
+          finally:
+              mac.keychain("delete", service=service)
+          PY

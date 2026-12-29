@@ -140,6 +140,10 @@ py -3 -m pip install -r requirements-build.txt
 .\build\build_installer.ps1
 ```
 
+GitHub Actions 按推送或合并请求中改动的文件选择平台。Windows 客户端和安装包改动只运行 Windows 构建，Linux 服务文件只触发 Linux，Mac 客户端只触发 macOS。Linux 和 Mac 共用的代码与测试会触发这两个平台，公共认证模块和对应测试会触发三个平台。只更新说明文档和校验清单时不会占用 Mac 机器。
+
+要单独补测 Apple 芯片 Mac，在 Actions 中打开 macOS，选择 Run workflow，保留 main 分支，架构选 `arm64`。可填发布标签（例如 `v0.8.0`）测试该版本的源码，留空则测试所选分支的代码。手动运行不受文件筛选限制。
+
 构建使用 PyInstaller `6.21.0` 的 `onedir` 模式和 Inno Setup `6.7.3`。GitHub Actions
 运行单元测试、敏感信息扫描、程序构建、安装和卸载检查，并生成 `SHA256SUMS.txt`。
 
