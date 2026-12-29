@@ -16,6 +16,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Any, Callable
 
+from autologinuestc_events import QUIET_SECONDS
 from autologinuestc_dual import (
     WIFI_FILE, WIFI_STATE, ensure_distinct, profile_name, single_link,
 )
@@ -549,7 +550,7 @@ class AutoLoginApp:
             age = (datetime.now(timezone.utc) - checked).total_seconds()
         except (TypeError, ValueError):
             return "等待后台检查"
-        if not 0 <= age <= 2 * self.base_config.check_interval_seconds + 10:
+        if not 0 <= age <= max(QUIET_SECONDS, self.base_config.check_interval_seconds) + 30:
             return "上次检查已过期"
         return {
             "online": "已在线", "login_attempt": "正在登录…",

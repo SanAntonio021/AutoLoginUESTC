@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -53,6 +54,105 @@ class DualTests(unittest.TestCase):
         item = patch.object(obj, name, **kwargs)
         self.addCleanup(item.stop)
         return item.start()
+
+    def simulate_wait(self, delay, events=(), **kwargs):
+        clock = [0.]
+        pending = list(events)
+
+        def wait(seconds):
+            if pending and pending[0][0] <= clock[0] + seconds:
+                clock[0], reason = pending.pop(0)
+                return reason
+            clock[0] += seconds
+            return "timer"
+
+        changes = Mock()
+        changes.wait.side_effect = wait
+        with patch.object(dual.time, "monotonic", side_effect=lambda: clock[0]):
+            dual.wait_for_check(changes, delay, **kwargs)
+        return clock[0]
+
+    def test_quiet_minute_renews_wifi_hint_without_network_check(self):
+        renew = Mock()
+        self.assertEqual(self.simulate_wait(60, renew=renew), 60)
+        self.assertEqual(renew.call_count, 2)
+        renew.assert_called_with(True)
+        self.assertEqual(self.simulate_wait(60), 60)
+        self.assertEqual(self.simulate_wait(5), 5)
+
+    def test_events_coalesce_and_do_not_extend_deadline(self):
+        events = [(2, "network"), (2.1, "network"), (2.4, "network")]
+        self.assertEqual(self.simulate_wait(60, events), 2.5)
+        self.assertEqual(self.simulate_wait(60, [(59.9, "network")]), 60)
+        self.assertEqual(self.simulate_wait(60, [(1, "settings")]), 1)
+        self.assertEqual(self.simulate_wait(60, [(1, "network"), (1.1, "stop")]), 1.1)
+
+    def test_rejection_backoff_survives_spurious_network_events(self):
+        events = [(1, "network"), (3, "network")]
+        self.assertEqual(self.simulate_wait(15, events, backoff=True), 15)
+        events.append((4, "settings"))
+        self.assertEqual(self.simulate_wait(15, events, backoff=True), 4)
+
+    def test_healthy_wifi_does_not_keep_short_polling_interval(self):
+        self.monitor.config = dual.replace(CONFIG, check_interval_seconds=dual.QUIET_SECONDS)
+        plan = policy.NetworkPlan.read(self.radio)
+        plan.automatic = True
+        plan.save(self.radio)
+        self.mock(policy, "signal_preference")
+        self.mock(dual, "internet_ok", side_effect=[True, False])
+        self.wifi.status.side_effect = [ONLINE, ONLINE]
+        runner = dual.WirelessWorker(self.monitor)
+        self.assertEqual(runner.cycle(), 60)
+        self.assertEqual(runner.cycle(), 5)
+
+    @unittest.skipUnless(sys.platform == "win32", "native Windows notifications")
+    def test_windows_settings_event_ignores_status_and_wakes_on_account_change(self):
+        import _winapi as win
+        stop = win.CreateEventW(0, True, False, None)
+        self.addCleanup(win.CloseHandle, stop)
+        watcher = dual.WindowsChanges(None, (self.radio.path, self.wired.path), stop, Mock())
+        with patch.object(watcher, "_drain", wraps=watcher._drain) as drain, watcher as changes:
+            streams = set(changes.sources) - {"settings", "IPv4"}
+            self.assertEqual(len({call.args[0] for call in drain.call_args_list}), len(streams))
+            self.assertIn("settings", changes.sources)
+            self.assertIn("IPv4", changes.sources)
+            self.assertIn("System", changes.sources)
+            # Isolate file notifications from actual network activity during the test.
+            changes.handlers = {h: fn for h, fn in changes.handlers.items()
+                                if h == stop or fn.__name__ == "settings"}
+            (self.root / "state.json").write_bytes(b"{}")
+            self.assertEqual(changes.wait(.15), "timer")
+            self.radio.delete()
+            self.assertEqual(changes.wait(2), "settings")
+            self.radio.save("radio@example", "second", "machine", network="campus")
+            self.assertEqual(changes.wait(2), "settings")
+            win.SetEvent(stop)
+            self.assertEqual(changes.wait(1), "stop")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows SYSTEM task")
+    def test_system_monitor_applies_quiet_interval_to_default_and_dual_mode(self):
+        self.mock(dual, "NetworkSignal")
+        self.mock(policy, "signal_preference")
+        self.wifi.status.side_effect = [ONLINE]
+        delays = []
+        def finish(changes, delay, **kwargs):
+            delays.append(delay)
+            raise InterruptedError
+        self.mock(dual, "wait_for_check", side_effect=finish)
+        def wait_until_both(*args, **kwargs):
+            from concurrent.futures import wait
+            return wait(args[0], timeout=3)
+        self.mock(dual, "wait", side_effect=wait_until_both)
+        with self.assertRaises(InterruptedError):
+            dual.run_system_monitor(CONFIG, self.wired, Mock())
+        self.assertEqual(delays, [60, 60])
+        self.radio.delete()
+        self.mock(dual, "SrunClient", return_value=self.eth)
+        self.eth.config = dual.replace(CONFIG, check_interval_seconds=60)
+        with self.assertRaises(InterruptedError):
+            dual.run_system_monitor(CONFIG, self.wired, Mock())
+        dual.SrunClient.assert_called_once_with(self.eth.config)
+        self.assertEqual(delays, [60, 60, 60])
 
     def test_network_signal_only_publishes_changes_without_account_data(self):
         registry = Mock()

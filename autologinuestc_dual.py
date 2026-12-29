@@ -8,7 +8,7 @@ import json
 import logging
 from pathlib import Path
 import ssl
-from threading import Event
+from dataclasses import replace
 import time
 from urllib import request
 
@@ -24,6 +24,7 @@ from uestc_autologin import (
     SameOriginRedirectHandler, SrunClient, run_monitor, status_client_ip, status_is_online,
 )
 
+from autologinuestc_events import HINT_REFRESH, QUIET_SECONDS, WindowsChanges
 from autologinuestc_policy import WIFI_FILE, NetworkPlan, WifiSelector, internet_ok
 from autologinuestc_wlan import association, saved_profiles
 
@@ -279,61 +280,101 @@ class WirelessWorker:
             if self.selector.tick(self.order, current, ok, time.monotonic()):
                 m.report("switching")
                 return 4
-            return 5 if not ok else 10
+            if self.selector.pending:
+                return 4
+            return 5 if not ok else m.config.check_interval_seconds
         except (AppError, OSError, ValueError):
             m.report("cycle_failed", "configuration_error")
             return 10
 
 
+def wait_for_check(changes, delay, *, renew=None, backoff=False):
+    """Coalesce bursts, never turn a preference renewal into a portal check."""
+    deadline = time.monotonic() + delay
+    refresh = time.monotonic() + HINT_REFRESH
+    while True:
+        now = time.monotonic()
+        if now >= deadline:
+            return
+        if renew and now >= refresh:
+            renew(True)
+            refresh = now + HINT_REFRESH
+        reason = changes.wait((min(deadline, refresh) if renew else deadline) - now)
+        if reason in ("stop", "settings"):
+            return
+        if reason == "network" and not backoff:
+            end = min(deadline, time.monotonic() + 0.5)
+            while time.monotonic() < end:
+                if changes.wait(end - time.monotonic()) != "network":
+                    break
+            return
+
+
 def run_system_monitor(config: AppConfig, store: CredentialStore, logger: logging.Logger):
-    """Switch on the next check without replacing or restarting the Windows task."""
+    """Use the existing SYSTEM task. Each link can wake independently."""
+    import _winapi as win
     root = store.path.parent
-    enabled = (root / WIFI_FILE).exists
+    wifi_path = root / WIFI_FILE
+    enabled = wifi_path.exists
     if store.path.name.casefold() == WIFI_FILE:
         raise CredentialError("Invalid primary credential path")
-
-    def pause(delay, dual=False):
-        end = time.monotonic() + delay
-        while enabled() == dual and not stop.is_set() and time.monotonic() < end:
-            stop.wait(max(0, min(2, end - time.monotonic())))
+    config = replace(config, check_interval_seconds=max(QUIET_SECONDS, config.check_interval_seconds))
 
     def worker(wifi):
         monitor = LinkMonitor(config, root, wifi)
         monitor.signal = NetworkSignal()
         runner = WirelessWorker(monitor) if wifi else monitor
+        paths = (wifi_path,) if wifi else (wifi_path, store.path)
         try:
-            while enabled() and not stop.is_set():
-                delay = runner.cycle()
-                # The wireless worker may override the portal result after its Internet check.
-                monitor.signal.update(monitor.last_action in ("online", "internet_only"))
-                pause(delay, dual=True)
+            with WindowsChanges(wifi, paths, stop, logger) as changes:
+                while enabled() and win.WaitForSingleObject(stop, 0) == win.WAIT_TIMEOUT:
+                    delay = runner.cycle()
+                    # The Wi-Fi policy can override the portal status after its Internet check.
+                    monitor.signal.update(monitor.last_action in ("online", "internet_only"))
+                    if not enabled():
+                        break
+                    renew = runner.selector.preference if wifi and runner.selector.hint else None
+                    wait_for_check(changes, delay, renew=renew,
+                                   backoff=monitor.last_action == "login_rejected")
         finally:
             if wifi:
                 runner.selector.preference(False)
 
-    while True:
-        stop = Event()
-        if not enabled():
+    def single():
+        state = StateStore(root / "state.json")
+        signal = NetworkSignal()
+        rejected = False
+
+        def report(**status):
+            nonlocal rejected
+            rejected = status["last_action"] == "login_rejected"
+            state.update(**status)
+            if status["last_action"] != "monitor_started":
+                signal.update(status["online"])
+
+        with WindowsChanges(None, (wifi_path, store.path), stop, logger) as changes:
             client = SrunClient(config)
             try:
                 client.discover()
             except PortalError:
                 logger.warning("Portal discovery unavailable; using protected config")
-            state = StateStore(root / "state.json")
-            signal = NetworkSignal()
+            run_monitor(client, store, logger, report,
+                        sleep_fn=lambda delay: wait_for_check(changes, delay, backoff=rejected),
+                        should_stop=enabled)
 
-            def report(**status):
-                state.update(**status)
-                if status["last_action"] != "monitor_started":
-                    signal.update(status["online"])
-
-            run_monitor(client, store, logger, report, sleep_fn=pause, should_stop=enabled)
-        else:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                jobs = [pool.submit(worker, wifi) for wifi in (False, True)]
-                try:
-                    done, _ = wait(jobs, return_when=FIRST_EXCEPTION)
-                    for job in done:
-                        job.result()
-                finally:
-                    stop.set()
+    while True:
+        stop = win.CreateEventW(0, True, False, None)
+        try:
+            if not enabled():
+                single()
+            else:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    jobs = [pool.submit(worker, wifi) for wifi in (False, True)]
+                    try:
+                        done, _ = wait(jobs, return_when=FIRST_EXCEPTION)
+                        for job in done:
+                            job.result()
+                    finally:
+                        win.SetEvent(stop)
+        finally:
+            win.CloseHandle(stop)

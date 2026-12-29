@@ -166,6 +166,11 @@ class GuiTests(unittest.TestCase):
             state = gui.StateStore(Path(directory) / gui.WIFI_STATE)
             state.write({"last_checked_at": "2000-01-01T00:00:00Z", "last_action": "online"})
             self.assertNotIn("已在线", app._link_status(gui.WIFI_STATE))
+            for age, expected in ((55, "已在线"), (95, "上次检查已过期")):
+                checked = gui.datetime.fromtimestamp(time.time()-age, gui.timezone.utc)
+                state.write({"last_checked_at": checked.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                             "last_action": "online", "online": True})
+                self.assertEqual(app._link_status(gui.WIFI_STATE), expected)
             state.update(online=True, last_action="login_accepted", last_error="")
             self.assertIn("等待确认", app._link_status(gui.WIFI_STATE))
             state.update(online=True, last_action="online", last_error="")
