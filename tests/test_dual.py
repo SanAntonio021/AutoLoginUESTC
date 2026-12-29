@@ -1,5 +1,6 @@
 """Regression tests for independent account selection. No live portal or Windows tasks."""
 
+from contextlib import nullcontext
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +53,34 @@ class DualTests(unittest.TestCase):
         item = patch.object(obj, name, **kwargs)
         self.addCleanup(item.stop)
         return item.start()
+
+    def test_network_signal_only_publishes_changes_without_account_data(self):
+        registry = Mock()
+        registry.CreateKey.return_value = nullcontext("key")
+        with patch.dict("sys.modules", {"winreg": registry}), patch.object(dual.time, "time_ns", return_value=123):
+            signal = dual.NetworkSignal()
+            for available in (True, True, False, False, True):
+                signal.update(available)
+            self.assertEqual(registry.SetValueEx.call_count, 3)
+            registry.SetValueEx.assert_called_with("key", "NetworkChange", 0, registry.REG_QWORD, 123)
+
+    def test_signal_write_failure_does_not_block_monitor(self):
+        registry = Mock()
+        registry.CreateKey.side_effect = PermissionError()
+        with patch.dict("sys.modules", {"winreg": registry}):
+            signal = dual.NetworkSignal()
+            signal.update(False)
+            signal.update(False)
+            self.assertEqual(registry.CreateKey.call_count, 2)
+
+    def test_offline_signal_precedes_login(self):
+        self.monitor.signal = Mock()
+        def login(*args):
+            self.monitor.signal.update.assert_called_once_with(False)
+            return {"ok": True}
+        self.wifi.login.side_effect = login
+        self.monitor.cycle()
+        self.assertEqual(self.monitor.last_action, "online")
 
     def test_wired_online_does_not_mask_wireless_offline(self):
         dual.LinkMonitor(CONFIG, self.root, False).cycle()

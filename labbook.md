@@ -409,6 +409,12 @@ v0.7.1 本地安装完成。主窗口显示网络顺序，点击行展开账号�
 - Linux x86-64、ARM64 的 [GitHub Actions 首轮检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/runs/52320702810) 已通过 systemd 服务文件验证与模拟凭据加解密。最终源码的各平台结果见 [跨平台检查](https://github.com/SanAntonio021/AutoLoginUESTC/actions/workflows/unix.yml)。
 - 未用真实校园网账号运行 Linux 和 macOS 版，未进行板卡断电重启、Mac 登录桌面或双网卡切换实测。Windows 稳定版未替换。
 
+## v0.8.0 Windows 本机事件通知（2026-12-28）
+
+本机升级后，安装器重新注册了开机任务。确认任务配置有效后手动启动，SYSTEM 监控进程运行，两个状态文件均显示 v0.8.0、校园网在线。三个已安装程序与构建产物逐一校验一致。本地安装包 SHA-256 为 `ec53459fde3fb33eed7ba1a7fa4e3ca1457079403f33a22deb784035a606a40c`，未更新公开发布。
+
+应用 107 项单元测试、静态安全扫描和切换脚本 15 项自测通过。TUN 开启、有线和无线同时在线时，脚本收到校园网状态通知并在本机时间 19:04:14 完成检查，下一轮于 19:05:15 由定时器触发，期间刷新本地状态未额外探测外网。未主动退出认证、断网或重启。新版断线接管、恢复切回只做了模拟验证。
+
 ## Current Best State
 
 当前公开版本为 [v0.7.1](https://github.com/SanAntonio021/AutoLoginUESTC/releases/tag/v0.7.1)，本机测试结果和安装包校验值见上方记录。以下为上次公开发布时的验收结果。

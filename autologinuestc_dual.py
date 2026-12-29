@@ -129,6 +129,25 @@ def bound_client(config: AppConfig, link: Link) -> SrunClient:
     return SrunClient(config, opener)
 
 
+class NetworkSignal:
+    """Wake a local network selector only on state changes. No user or network identifiers."""
+
+    def __init__(self):
+        self.available = None
+
+    def update(self, available: bool) -> None:
+        if available == self.available:
+            return
+        try:
+            import winreg
+            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\AutoLoginUESTC") as key:
+                winreg.SetValueEx(key, "NetworkChange", 0, winreg.REG_QWORD, time.time_ns())
+        except (ImportError, OSError):
+            # A missing optional notification must never block campus authentication.
+            return
+        self.available = available
+
+
 class LinkMonitor:
     def __init__(self, config: AppConfig, root: Path, wifi: bool):
         self.config = config
@@ -141,6 +160,7 @@ class LinkMonitor:
         self.last_action = ""
         self.active = None
         self.revision = None
+        self.signal = None
 
     def report(self, action: str, error: str = "") -> float:
         self.last_action = action
@@ -168,6 +188,8 @@ class LinkMonitor:
                 return self.report("online")
             if status.get("error") != "not_online_error":
                 raise PortalError("No confirmed offline state")
+            if self.signal is not None:
+                self.signal.update(False)
             if not self.wifi_path.exists():
                 return self.config.check_interval_seconds
             revision = self.store.path.stat().st_mtime_ns
@@ -277,10 +299,14 @@ def run_system_monitor(config: AppConfig, store: CredentialStore, logger: loggin
 
     def worker(wifi):
         monitor = LinkMonitor(config, root, wifi)
+        monitor.signal = NetworkSignal()
         runner = WirelessWorker(monitor) if wifi else monitor
         try:
             while enabled() and not stop.is_set():
-                pause(runner.cycle(), dual=True)
+                delay = runner.cycle()
+                # The wireless worker may override the portal result after its Internet check.
+                monitor.signal.update(monitor.last_action in ("online", "internet_only"))
+                pause(delay, dual=True)
         finally:
             if wifi:
                 runner.selector.preference(False)
@@ -293,8 +319,15 @@ def run_system_monitor(config: AppConfig, store: CredentialStore, logger: loggin
                 client.discover()
             except PortalError:
                 logger.warning("Portal discovery unavailable; using protected config")
-            run_monitor(client, store, logger, StateStore(root / "state.json").update,
-                        sleep_fn=pause, should_stop=enabled)
+            state = StateStore(root / "state.json")
+            signal = NetworkSignal()
+
+            def report(**status):
+                state.update(**status)
+                if status["last_action"] != "monitor_started":
+                    signal.update(status["online"])
+
+            run_monitor(client, store, logger, report, sleep_fn=pause, should_stop=enabled)
         else:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 jobs = [pool.submit(worker, wifi) for wifi in (False, True)]
